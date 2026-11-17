@@ -4,6 +4,7 @@ import { API_BASE_URL } from '@/lib/api-config'
 import { toast } from 'vue-sonner'
 import { XCircle } from 'lucide-vue-next'
 import { user, token, refreshToken, lastActivity, isSessionExpired } from './authState'
+import { applyCsrfHeader } from '@/lib/csrf'
 
 const INACTIVITY_ENABLED = import.meta.env.VITE_INACTIVITY_ENABLED !== 'false'
 const INACTIVITY_LIMIT = 30 * 60 * 1000 // 30 minutes
@@ -40,8 +41,11 @@ export function useAuth() {
 
     refreshPromise = (async () => {
       try {
+        const headers = new Headers()
+        applyCsrfHeader(headers, 'POST')
         const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
           method: 'POST',
+          headers,
           credentials: 'include', // Important: include cookies (userId lấy từ token trong cookie, không gửi body)
         })
 
@@ -64,9 +68,11 @@ export function useAuth() {
 
   const login = async (username: string, password: string, redirectPath?: string) => {
     try {
+      const headers = new Headers({ 'Content-Type': 'application/json' })
+      applyCsrfHeader(headers, 'POST')
       const response = await fetch(`${API_BASE_URL}/auth/login`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ username, password }),
         credentials: 'include', // Important: include cookies
       })
@@ -78,6 +84,15 @@ export function useAuth() {
       }
 
       setAuth(data.user)
+
+      // User do admin tạo/reset mật khẩu -> ở lại màn login, LoginForm mở dialog
+      // buộc đổi mật khẩu (không điều hướng sang trang khác).
+      if (data.user?.mustChangePassword) {
+        if (router.currentRoute.value.name !== 'login') {
+          router.replace({ name: 'login' })
+        }
+        return true
+      }
 
       // Chỉ cho redirect nội bộ, chống open redirect sang domain lạ
       const isSafeRedirect = (t: string) =>
@@ -110,11 +125,11 @@ export function useAuth() {
     // xóa refreshToken) nên gọi /auth/logout chắc chắn 401 -> bỏ qua.
     if (user.value && notifyServer) {
       try {
+        const headers = new Headers({ 'Content-Type': 'application/json' })
+        applyCsrfHeader(headers, 'POST')
         await fetch(`${API_BASE_URL}/auth/logout`, {
           method: 'POST',
-          headers: { 
-            'Content-Type': 'application/json',
-          },
+          headers,
           credentials: 'include', // Important: include cookies
         })
       } catch (e) {
@@ -216,6 +231,7 @@ export function useAuth() {
     token,
     login,
     logout,
+    setAuth,
     refreshAuthToken,
     can,
     checkInactivity,

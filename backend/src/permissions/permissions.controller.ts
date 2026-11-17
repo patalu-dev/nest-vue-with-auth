@@ -56,7 +56,7 @@ export class PermissionsController {
   @Delete(':id')
   @UseGuards(PoliciesGuard)
   @CheckPolicies({ action: 'delete', subject: 'Permission' })
-  remove(@Param('id', ParseIntPipe) id: number) {
-    return this.permissionsService.remove(id);
+  remove(@Param('id', ParseIntPipe) id: number, @Req() req: any) {
+    return this.permissionsService.remove(id, req.user);
   }
 }

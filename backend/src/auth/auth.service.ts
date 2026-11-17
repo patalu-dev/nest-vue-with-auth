@@ -3,6 +3,7 @@ import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class AuthService {
@@ -10,10 +11,24 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private configService: ConfigService,
+    private readonly auditService: AuditService,
   ) {}
 
-  async validateUser(username: string, pass: string): Promise<any> {
+  async validateUser(username: string, pass: string, ip?: string): Promise<any> {
     const user = await this.usersService.findByUsername(username);
+
+    // Tài khoản đang tạm khóa do sai mật khẩu nhiều lần
+    if (user?.lockedUntil && new Date(user.lockedUntil).getTime() > Date.now()) {
+      await this.auditService.log({
+        actorUsername: username,
+        action: 'login',
+        subject: 'Auth',
+        success: false,
+        ip,
+        details: { reason: 'locked' },
+      });
+      throw new UnauthorizedException('Tài khoản hoặc mật khẩu không chính xác');
+    }
 
     // Dummy compare để thời gian phản hồi không lộ user tồn tại hay không
     const DUMMY_HASH = '$2b$10$C6UzMDM.H6dfI/f/IKcEe.Qr7kHeuG5vB0vJ9vJ9vJ9vJ9vJ9vJ9u';
@@ -21,12 +36,33 @@ export class AuthService {
     const passOk = await bcrypt.compare(pass ?? '', hashToCompare).catch(() => false);
     
     if (!user || !passOk) {
+      if (user) await this.usersService.recordFailedLogin(user.id);
+      await this.auditService.log({
+        actorId: user?.id,
+        actorUsername: username,
+        action: 'login',
+        subject: 'Auth',
+        success: false,
+        ip,
+        details: { reason: 'invalid-credentials' },
+      });
       throw new UnauthorizedException('Tài khoản hoặc mật khẩu không chính xác');
     }
 
     if (!user.isActive) {
+      await this.auditService.log({
+        actorId: user.id,
+        actorUsername: user.username,
+        action: 'login',
+        subject: 'Auth',
+        success: false,
+        ip,
+        details: { reason: 'inactive' },
+      });
       throw new UnauthorizedException('Tài khoản của bạn đã bị khóa');
     }
+
+    await this.usersService.resetLoginFailures(user.id);
 
     const { password, ...result } = user;
     return result;
@@ -86,38 +122,52 @@ export class AuthService {
     }
   }
 
-  async login(user: any) {
+  async login(user: any, ip?: string) {
     const roleIds = user.roles ? user.roles.map((r: any) => r.id) : [];
     const tv = (user as any).tokenVersion ?? 0;
 
     const tokens = await this.getTokens(user.id, user.username, roleIds, tv);
     await this.updateRefreshTokenHash(user.id, tokens.refresh_token);
 
+    await this.auditService.log({
+      actorId: user.id,
+      actorUsername: user.username,
+      action: 'login',
+      subject: 'Auth',
+      ip,
+      success: true,
+    });
+
     return {
       ...tokens,
-      user: {
-        id: user.id,
-        username: user.username,
-        name: user.name,
-        roles: user.roles
-          ? user.roles.map((r: any) => ({
-              id: r.id,
-              name: r.name,
-              permissions: r.permissions
-                ? r.permissions.map((p: any) => ({ 
-                    action: p.action, 
-                    subject: p.subject, 
-                    inverted: p.inverted,
-                    conditions: p.conditions
-                  }))
-                : [],
-            }))
-          : [],
-      },
+      user: this.toUserPayload(user),
     };
   }
 
-  async refreshTokens(refreshToken: string) {
+  private toUserPayload(user: any) {
+    return {
+      id: user.id,
+      username: user.username,
+      name: user.name,
+      mustChangePassword: !!user.mustChangePassword,
+      roles: user.roles
+        ? user.roles.map((r: any) => ({
+            id: r.id,
+            name: r.name,
+            permissions: r.permissions
+              ? r.permissions.map((p: any) => ({
+                  action: p.action,
+                  subject: p.subject,
+                  inverted: p.inverted,
+                  conditions: p.conditions,
+                }))
+              : [],
+          }))
+        : [],
+    };
+  }
+
+  async refreshTokens(refreshToken: string, ip?: string) {
     const jwtRefreshSecret = this.configService.get<string>('JWT_REFRESH_SECRET');
     if (!jwtRefreshSecret) {
       throw new Error('JWT_REFRESH_SECRET environment variable is required');
@@ -148,6 +198,9 @@ export class AuthService {
     if (!user || !user.refreshToken) {
       throw new ForbiddenException('Access Denied');
     }
+    if (!user.isActive) {
+      throw new ForbiddenException('Tài khoản đã bị khóa');
+    }
     // Refresh cũ sau logout/đổi pass (tokenVersion đã tăng) thì loại ngay
     if ((payload?.tv ?? 0) !== ((user as any).tokenVersion ?? 0)) {
       throw new ForbiddenException('Refresh Token is revoked');
@@ -158,6 +211,14 @@ export class AuthService {
       // Reuse token cũ (rotation đã đổi hash) -> revoke cả chuỗi để chống replay
       await this.usersService.bumpTokenVersion(user.id);
       await this.updateRefreshTokenHash(user.id, null);
+      await this.auditService.log({
+        actorId: user.id,
+        actorUsername: user.username,
+        action: 'refresh-reuse',
+        subject: 'Auth',
+        success: false,
+        ip,
+      });
       throw new ForbiddenException('Access Denied');
     }
 
@@ -178,12 +239,34 @@ export class AuthService {
     return this.jwtService.decode(token) as any;
   }
 
-  async logout(userId: number) {
-    await this.updateRefreshTokenHash(userId, null);
-    await this.usersService.bumpTokenVersion(userId);
+  async logout(refreshToken?: string, ip?: string) {
+    if (!refreshToken) return;
+    const jwtRefreshSecret = this.configService.get<string>('JWT_REFRESH_SECRET');
+    if (!jwtRefreshSecret) return;
+    try {
+      // Verify refresh token thay vì phụ thuộc access token: access token có thể
+      // đã hết hạn nhưng refresh token vẫn còn sống -> phải thu hồi được.
+      const payload = await this.jwtService.verifyAsync(refreshToken, {
+        secret: jwtRefreshSecret,
+      });
+      if (payload?.sub) {
+        await this.updateRefreshTokenHash(payload.sub, null);
+        await this.usersService.bumpTokenVersion(payload.sub);
+        await this.auditService.log({
+          actorId: payload.sub,
+          actorUsername: payload.username,
+          action: 'logout',
+          subject: 'Auth',
+          ip,
+          success: true,
+        });
+      }
+    } catch {
+      // Token hết hạn/không hợp lệ: không có session nào để thu hồi
+    }
   }
 
-  async changePassword(userId: number, currentPassword: string, newPassword: string) {
+  async changePassword(userId: number, currentPassword: string, newPassword: string, ip?: string) {
     const user = await this.usersService.findOne(userId);
     if (!user) {
       throw new UnauthorizedException('User not found');
@@ -201,9 +284,35 @@ export class AuthService {
       throw new BadRequestException('Mật khẩu mới phải khác mật khẩu hiện tại');
     }
 
-    await this.usersService.updatePassword(userId, newPassword);
-    // Đá mọi session khác sau khi đổi pass
-    await this.updateRefreshTokenHash(userId, null);
-    return { message: 'Đổi mật khẩu thành công, vui lòng đăng nhập lại' };
+    await this.usersService.updatePassword(userId, newPassword, false);
+
+    // Đổi mật khẩu xong: thu hồi mọi session cũ (tokenVersion vừa tăng) nhưng
+    // cấp lại token mới cho chính session hiện tại để user không bị văng ra.
+    const freshUser = await this.usersService.findByUsername(user.username);
+    if (!freshUser) {
+      throw new UnauthorizedException('User not found');
+    }
+    const roleIds = freshUser.roles ? freshUser.roles.map((r: any) => r.id) : [];
+    const tokens = await this.getTokens(
+      userId,
+      freshUser.username,
+      roleIds,
+      (freshUser as any).tokenVersion ?? 0,
+    );
+    await this.updateRefreshTokenHash(userId, tokens.refresh_token);
+
+    await this.auditService.log({
+      actorId: userId,
+      actorUsername: user.username,
+      action: 'change-password',
+      subject: 'Auth',
+      ip,
+      success: true,
+    });
+    return {
+      ...tokens,
+      message: 'Đổi mật khẩu thành công',
+      user: this.toUserPayload(freshUser),
+    };
   }
 }

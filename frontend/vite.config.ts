@@ -7,7 +7,7 @@ export default defineConfig({
   plugins: [vue(), tailwindcss()],
   esbuild: {
     drop: ['console', 'debugger'],
-  },
+  } as any,
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

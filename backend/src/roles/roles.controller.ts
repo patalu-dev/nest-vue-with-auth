@@ -14,8 +14,8 @@ export class RolesController {
   @Post()
   @UseGuards(PoliciesGuard)
   @CheckPolicies({ action: 'create', subject: 'Role' })
-  create(@Body() createRoleDto: CreateRoleDto) {
-    return this.rolesService.create(createRoleDto);
+  create(@Body() createRoleDto: CreateRoleDto, @Req() req: any) {
+    return this.rolesService.create(createRoleDto, req.user);
   }
 
   @Get()

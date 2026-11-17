@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { ref, reactive, h } from 'vue'
+import { ref, reactive, h, computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Loader2, XCircle } from 'lucide-vue-next'
 import { toast } from 'vue-sonner'
+import ForceChangePasswordDialog from '@/components/ForceChangePasswordDialog.vue'
 
 import {
   Field,
@@ -15,11 +16,21 @@ import {
 
 import { useAuth } from '@/composables/useAuth'
 
-const { login: authLogin } = useAuth()
+const { login: authLogin, user } = useAuth()
 const route = useRoute()
 const loading = ref(false)
 const showLoading = ref(false)
 let loadingTimeout: any = null
+
+// Mật khẩu vừa login, dùng để điền sẵn vào dialog đổi mật khẩu lần đầu
+const pendingCurrentPassword = ref('')
+const showForceDialog = computed(() => !!user.value?.mustChangePassword)
+
+watch(user, (value) => {
+  if (!value || !value.mustChangePassword) {
+    pendingCurrentPassword.value = ''
+  }
+})
 
 const form = reactive({
   username: '',
@@ -43,7 +54,12 @@ const handleLogin = async () => {
 
   // Lấy redirect từ query
   const redirect = route.query.redirect as string
-  await authLogin(form.username, form.password, redirect)
+  const loggedIn = await authLogin(form.username, form.password, redirect)
+
+  if (loggedIn && user.value?.mustChangePassword) {
+    pendingCurrentPassword.value = form.password
+    form.password = ''
+  }
 
   loading.value = false
   if (loadingTimeout) clearTimeout(loadingTimeout)
@@ -90,4 +106,9 @@ const handleLogin = async () => {
       </Card>
     </div>
   </div>
+
+  <ForceChangePasswordDialog
+    :open="showForceDialog"
+    :initial-password="pendingCurrentPassword"
+  />
 </template>

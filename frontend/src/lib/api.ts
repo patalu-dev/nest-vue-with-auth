@@ -1,10 +1,13 @@
 import { useAuth } from '@/composables/useAuth'
 import { API_BASE_URL } from './api-config'
+import { applyCsrfHeader } from './csrf'
 
 export async function request(path: string, options: RequestInit = {}) {
   const { logout, refreshAuthToken, resetInactivityTimer } = useAuth()
   
   const headers = new Headers(options.headers || {})
+  const method = (options.method || 'GET').toUpperCase()
+  applyCsrfHeader(headers, method)
   
   let response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
@@ -24,6 +27,8 @@ export async function request(path: string, options: RequestInit = {}) {
       // Retry the original request (cookies are automatically included).
       // Trả response cho caller tự xử lý: nếu retry vẫn 401/400 (lỗi nghiệp vụ
       // như sai currentPassword) thì KHÔNG được logout ở đây.
+      // Refresh xoay csrf_token -> phải lấy token mới cho lần retry.
+      applyCsrfHeader(headers, method)
       response = await fetch(`${API_BASE_URL}${path}`, {
         ...options,
         headers,

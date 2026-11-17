@@ -19,10 +19,18 @@ const dataSource = new DataSource({
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_DATABASE || 'example_project_nestjs',
   entities: [User, Permission, Role],
-  synchronize: true,
+  synchronize: false,
 });
 
 async function resetPasswords() {
+  // Script phá hoại: reset toàn bộ password về 123456 -> chỉ chạy khi thật sự cho phép
+  if (process.env.ALLOW_PASSWORD_RESET !== 'true') {
+    console.error(
+      '❌ Từ chối chạy: script này đặt TOÀN BỘ mật khẩu về "123456". Đặt ALLOW_PASSWORD_RESET=true nếu chắc chắn.',
+    );
+    process.exit(1);
+  }
+
   console.log('🔄 Connecting to database...');
   await dataSource.initialize();
   console.log('✅ Connected.');
@@ -43,6 +51,9 @@ async function resetPasswords() {
   console.log('⚙️ Updating passwords...');
   for (const user of users) {
     user.password = hashedPassword;
+    user.mustChangePassword = true;
+    user.tokenVersion = (user.tokenVersion ?? 0) + 1;
+    user.refreshToken = null;
     await userRepository.save(user);
     console.log(`✅ Updated password for user: ${user.username}`);
   }

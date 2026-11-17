@@ -12,7 +12,6 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { h, ref, watch } from 'vue'
 import { toast } from 'vue-sonner';
 import { request } from '@/lib/api'
@@ -27,7 +26,6 @@ const action = ref('')
 const subject = ref('')
 const description = ref('')
 const name = ref('')
-const conditions = ref('')
 const inverted = ref(false)
 const loading = ref(false)
 const showLoading = ref(false)
@@ -37,7 +35,6 @@ const isOpen = ref(false)
 const errors = ref({
     action: '',
     subject: '',
-    conditions: '',
     name: '',
 })
 
@@ -77,9 +74,8 @@ watch(isOpen, (newVal) => {
         action.value = props.permission.action
         subject.value = props.permission.subject
         description.value = props.permission.description || ''
-        conditions.value = props.permission.conditions ? JSON.stringify(props.permission.conditions, null, 2) : ''
         inverted.value = props.permission.inverted || false
-        errors.value = { action: '', subject: '', conditions: '', name: '' }
+        errors.value = { action: '', subject: '', name: '' }
         
         // Fetch action and subject options only when editing
         fetchOptions()
@@ -90,7 +86,6 @@ const handleSubmit = async () => {
     // Reset errors
     errors.value.action = ''
     errors.value.subject = ''
-    errors.value.conditions = ''
 
     // Validate
     let hasError = false
@@ -107,16 +102,6 @@ const handleSubmit = async () => {
         hasError = true
     }
 
-    let parsedConditions = null
-    if (conditions.value.trim()) {
-        try {
-            parsedConditions = JSON.parse(conditions.value.trim())
-        } catch (e) {
-            errors.value.conditions = 'Định dạng JSON không hợp lệ'
-            hasError = true
-        }
-    }
-
     if (hasError) return
 
     loading.value = true
@@ -130,7 +115,8 @@ const handleSubmit = async () => {
             action: action.value,
             subject: subject.value.trim(),
             description: description.value.trim() || null,
-            conditions: parsedConditions,
+            // Conditions chưa được backend hỗ trợ -> luôn xoá rule cũ khi lưu
+            conditions: null,
             inverted: inverted.value,
         }
 
@@ -243,12 +229,6 @@ const handleSubmit = async () => {
                 <div class="grid gap-2">
                     <Label class="text-gray-800">Mô tả</Label>
                     <Input v-model="description" placeholder="VD: Cập nhật người dùng" :disabled="loading" />
-                </div>
-                <div class="grid gap-2">
-                    <Label class="text-gray-800">Conditions (JSON)</Label>
-                    <Textarea v-model="conditions" placeholder='VD: { "id": "${user.id}" }' :disabled="loading"
-                        :class="{ 'border-red-500': errors.conditions }" />
-                    <p v-if="errors.conditions" class="text-[13px] text-red-500">{{ errors.conditions }}</p>
                 </div>
                 <div class="flex items-center justify-between space-x-2 rounded-lg border p-3 bg-amber-50/30 border-amber-200">
                     <div class="space-y-0.5 flex-1">

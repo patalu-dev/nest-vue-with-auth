@@ -12,7 +12,7 @@ import { toast } from 'vue-sonner'
 
 const { setBreadcrumbs } = useBreadcrumb()
 const router = useRouter()
-const { logout } = useAuth()
+const { setAuth, logout } = useAuth()
 
 setBreadcrumbs([
     { title: 'Thay đổi mật khẩu' },
@@ -99,10 +99,16 @@ const submit = async () => {
         currentPassword.value = ''
         newPassword.value = ''
         confirmPassword.value = ''
-        // Backend đã đá hết session (tăng tokenVersion, xóa refreshToken)
-        // nên bắt buộc đăng nhập lại bằng mật khẩu mới.
-        // Token hiện tại đã chết -> logout local, không gọi /auth/logout nữa.
-        await logout(false)
+
+        if (result?.user) {
+            // Backend đã rotate token cho session hiện tại -> giữ đăng nhập luôn,
+            // các session/thiết bị khác (token cũ) đã bị thu hồi.
+            setAuth(result.user)
+            router.push('/dashboard')
+        } else {
+            // Fallback nếu response thiếu user
+            await logout(false)
+        }
     } catch (err: any) {
         toast('Lỗi', {
             description: err.message,

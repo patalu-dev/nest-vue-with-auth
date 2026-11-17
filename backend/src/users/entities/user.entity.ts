@@ -61,6 +61,18 @@ export class User {
   @Column({ default: 0 })
   tokenVersion: number;
 
+  /** Bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp (user do admin tạo/reset). */
+  @Column({ default: false })
+  mustChangePassword: boolean;
+
+  /** Đếm số lần đăng nhập sai liên tiếp để tạm khóa tài khoản. */
+  @Column({ default: 0 })
+  failedLoginAttempts: number;
+
+  /** Thời điểm hết khóa đăng nhập (null = không bị khóa). */
+  @Column({ type: 'datetime', nullable: true })
+  lockedUntil: Date | null;
+
   @BeforeInsert()
   setCreatedAt() {
     this.createdAt = new Date();

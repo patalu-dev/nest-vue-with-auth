@@ -18,10 +18,17 @@ const dataSource = new DataSource({
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_DATABASE || 'nest_vue_with_auth',
   entities: [Permission, Role, User],
-  synchronize: true,
+  synchronize: false,
 });
 
 async function seed() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_SEED !== 'true') {
+    console.error(
+      '❌ Từ chối seed dữ liệu mặc định ở production. Đặt ALLOW_SEED=true nếu thực sự muốn chạy.',
+    );
+    process.exit(1);
+  }
+
   await dataSource.initialize();
   console.log('📦 Kết nối database thành công!\n');
 
@@ -132,7 +139,11 @@ async function seed() {
         username: uData.username,
         password: hashedPassword,
         isActive: true,
+        mustChangePassword: true,
       });
+    } else if (await bcrypt.compare('123456', user.password)) {
+      // Tài khoản seed còn dùng mật khẩu mặc định -> buộc đổi
+      user.mustChangePassword = true;
     }
     
     user.roles = uData.roles.map(rName => savedRoles[rName]);

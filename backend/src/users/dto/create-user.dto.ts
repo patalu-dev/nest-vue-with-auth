@@ -1,4 +1,12 @@
-import { IsString, IsEmail, IsBoolean, MaxLength, IsOptional, IsNumber, IsArray } from 'class-validator';
+import {
+    IsString,
+    IsEmail,
+    IsBoolean,
+    MaxLength,
+    IsOptional,
+    IsNumber,
+    IsArray,
+} from 'class-validator';
 import { Transform } from 'class-transformer';
 import { sanitizeInput } from '../../utils/sanitize';
 
@@ -32,6 +40,7 @@ export class CreateUserDto {
         message: 'Mật khẩu phải là một chuỗi ký tự'
     })
     @IsOptional()
+    @MaxLength(72, { message: 'Mật khẩu tối đa 72 ký tự' })
     password?: string;
 
     @IsBoolean()

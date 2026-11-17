@@ -6,20 +6,31 @@
   import { CreatePermissionDto } from './dto/create-permission.dto';
   import { UpdatePermissionDto } from './dto/update-permission.dto';
   import { escapeLike } from '../utils/sanitize';
+  import { AuditService } from '../audit/audit.service';
 
   @Injectable()
   export class PermissionsService {
     constructor(
       @InjectRepository(Permission)
       private permissionsRepository: Repository<Permission>,
-      @InjectRepository(Role)
-      private rolesRepository: Repository<Role>,
-    ) {}
+    @InjectRepository(Role)
+    private rolesRepository: Repository<Role>,
+    private readonly auditService: AuditService,
+  ) {}
 
     async create(createPermissionDto: CreatePermissionDto, currentUser?: any) {
       await this.assertPermissionAllowed(createPermissionDto, currentUser);
       const permission = this.permissionsRepository.create(createPermissionDto as any);
-      return this.permissionsRepository.save(permission);
+      const saved = (await this.permissionsRepository.save(permission)) as unknown as Permission;
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'create',
+        subject: 'Permission',
+        targetId: saved.id,
+        details: { action: saved.action, subject: saved.subject, inverted: saved.inverted },
+      });
+      return saved;
     }
 
     async findAll(query?: { name?: string; action?: string; subject?: string; search?: string; page?: number; limit?: number }) {
@@ -34,18 +45,18 @@
       if (query?.search) {
         const searchPattern = `%${escapeLike(query.search).slice(0, 100)}%`;
         queryBuilder.where(
-          '(permission.name LIKE :search ESCAPE \'\\\' OR permission.action LIKE :search ESCAPE \'\\\' OR permission.subject LIKE :search ESCAPE \'\\\' )',
+          '(permission.name LIKE :search ESCAPE \'!\' OR permission.action LIKE :search ESCAPE \'!\' OR permission.subject LIKE :search ESCAPE \'!\' )',
           { search: searchPattern }
         );
       } else {
         if (query?.name) {
-          queryBuilder.andWhere('permission.name LIKE :name ESCAPE \'\\\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
+          queryBuilder.andWhere('permission.name LIKE :name ESCAPE \'!\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
         }
         if (query?.action) {
-          queryBuilder.andWhere('permission.action LIKE :action ESCAPE \'\\\'', { action: `%${escapeLike(query.action).slice(0, 50)}%` });
+          queryBuilder.andWhere('permission.action LIKE :action ESCAPE \'!\'', { action: `%${escapeLike(query.action).slice(0, 50)}%` });
         }
         if (query?.subject) {
-          queryBuilder.andWhere('permission.subject LIKE :subject ESCAPE \'\\\'', { subject: `%${escapeLike(query.subject).slice(0, 100)}%` });
+          queryBuilder.andWhere('permission.subject LIKE :subject ESCAPE \'!\'', { subject: `%${escapeLike(query.subject).slice(0, 100)}%` });
         }
       }
 
@@ -89,13 +100,31 @@
       const merged = { ...permission, ...updatePermissionDto };
       await this.assertPermissionAllowed(merged, currentUser);
       Object.assign(permission, updatePermissionDto);
-      return this.permissionsRepository.save(permission);
+      const saved = (await this.permissionsRepository.save(permission)) as unknown as Permission;
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'update',
+        subject: 'Permission',
+        targetId: saved.id,
+        details: { action: saved.action, subject: saved.subject, inverted: saved.inverted },
+      });
+      return saved;
     }
 
-    async remove(id: number) {
+    async remove(id: number, currentUser?: any) {
       const permission = await this.findOne(id);
       try {
-        return await this.permissionsRepository.remove(permission);
+        const removed = await this.permissionsRepository.remove(permission);
+        await this.auditService.log({
+          actorId: currentUser?.id,
+          actorUsername: currentUser?.username,
+          action: 'delete',
+          subject: 'Permission',
+          targetId: id,
+          details: { action: permission.action, subject: permission.subject },
+        });
+        return removed;
       } catch (error) {
         if (error.errno === 1451 || error.code === 'ER_ROW_IS_REFERENCED_2') {
           throw new ConflictException(
@@ -148,39 +177,17 @@
         throw new BadRequestException('Subject không hợp lệ');
       }
       if (dto.conditions !== undefined && dto.conditions !== null) {
-        this.assertConditionsSafe(dto.conditions);
+        // API hiện chỉ kiểm tra action/subject, không đánh giá conditions theo
+        // từng bản ghi -> từ chối tạo mới để tránh hiểu nhầm là có row-level ACL.
+        throw new BadRequestException(
+          'Conditions chưa được hỗ trợ (chưa có kiểm tra theo từng bản ghi). Vui lòng để trống.',
+        );
       }
       // manage/all là quyền tối cao -> chỉ super_admin
       const isElevated = actions.includes('manage') || dto.subject === 'all';
       if (isElevated && currentUser && !(await this.isSuperAdmin(currentUser))) {
         throw new ForbiddenException('Chỉ super_admin mới được tạo/sửa quyền manage/all');
       }
-    }
-
-    private assertConditionsSafe(conditions: any): void {
-      if (typeof conditions !== 'object' || Array.isArray(conditions)) {
-        throw new BadRequestException('Conditions phải là object');
-      }
-      const raw = JSON.stringify(conditions);
-      if (raw.length > 2000) {
-        throw new BadRequestException('Conditions quá dài');
-      }
-      const check = (node: any): void => {
-        if (node && typeof node === 'object') {
-          for (const key of Object.keys(node)) {
-            if (key.startsWith('$') || key === '__proto__' || key === 'constructor' || key === 'prototype') {
-              throw new BadRequestException(`Conditions key không hợp lệ: ${key}`);
-            }
-            const val = (node as any)[key];
-            if (val && typeof val === 'object') {
-              check(val);
-            } else if (val !== null && !['string', 'number', 'boolean'].includes(typeof val)) {
-              throw new BadRequestException('Conditions value không hợp lệ');
-            }
-          }
-        }
-      };
-      check(conditions);
     }
 
     private async isSuperAdmin(currentUser?: any): Promise<boolean> {

@@ -54,7 +54,13 @@ router.beforeEach((to, _from) => {
     return { name: 'login', query: { redirect: to.fullPath } }
   }
 
-  if (to.name === 'login' && user.value) {
+  // Bắt buộc đổi mật khẩu lần đầu / sau khi admin reset:
+  // giữ ở màn login, dialog đổi mật khẩu sẽ tự bật.
+  if (user.value?.mustChangePassword && to.name !== 'login') {
+    return { name: 'login' }
+  }
+
+  if (to.name === 'login' && user.value && !user.value.mustChangePassword) {
     return { name: 'dashboard' }
   }
 
@@ -71,12 +77,12 @@ function hasPermission(u: any, action: string, subject: string): boolean {
     const perms: any[] = Array.isArray(u.roles)
       ? u.roles.flatMap((r: any) => (Array.isArray(r.permissions) ? r.permissions : []))
       : []
-    const list = perms.length > 0 ? perms : (Array.isArray(u.permissions) ? u.permissions : [])
+    const list: any[] = perms.length > 0 ? perms : (Array.isArray(u.permissions) ? u.permissions : [])
     const match = (p: any) =>
       (p.action === 'manage' || p.action === action || (typeof p.action === 'string' && p.action.split(',').map((a: string) => a.trim()).includes(action))) &&
       (p.subject === 'all' || p.subject === subject)
-    if (list.some((p) => p.inverted && match(p))) return false
-    return list.some((p) => !p.inverted && match(p))
+    if (list.some((p: any) => p.inverted && match(p))) return false
+    return list.some((p: any) => !p.inverted && match(p))
   } catch {
     return false
   }

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { join } from 'path';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -13,11 +14,17 @@ import { UsersModule } from './users/users.module';
 import { RolesModule } from './roles/roles.module';
 import { PermissionsModule } from './permissions/permissions.module';
 import { AbilityModule } from './ability/ability.module';
+import { AuditModule } from './audit/audit.module';
+import { AuditLog } from './audit/entities/audit-log.entity';
+import { MustChangePasswordInterceptor } from './auth/must-change-password.interceptor';
+import { CsrfGuard } from './common/guards/csrf.guard';
+import { validateEnv } from './config/env.validation';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      validate: validateEnv,
     }),
     ThrottlerModule.forRoot([{
       ttl: 60000, // 1 minute
@@ -44,18 +51,26 @@ import { AbilityModule } from './ability/ability.module';
           username: dbUsername,
           password: dbPassword,
           database: dbDatabase,
-          entities: [User, Role, Permission],
-          synchronize: true,
+          entities: [User, Role, Permission, AuditLog],
+          synchronize: false,
+          migrations: [join(__dirname, 'migrations/*{.ts,.js}')],
+          migrationsRun: process.env.DB_MIGRATIONS_RUN !== 'false',
         };
       },
     }),
     AbilityModule,
+    AuditModule,
     AuthModule,
     UsersModule,
     RolesModule,
     PermissionsModule,
   ],
   controllers: [AppController],
-  providers: [AppService, { provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    AppService,
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: CsrfGuard },
+    { provide: APP_INTERCEPTOR, useClass: MustChangePasswordInterceptor },
+  ],
 })
 export class AppModule {}

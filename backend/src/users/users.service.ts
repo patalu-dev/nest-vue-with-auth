@@ -7,6 +7,10 @@ import { Role } from '../roles/entities/role.entity';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { escapeLike } from '../utils/sanitize';
+import { AuditService } from '../audit/audit.service';
+
+const MAX_FAILED_LOGIN_ATTEMPTS = 10;
+const LOGIN_LOCK_MINUTES = 15;
 
 @Injectable()
 export class UsersService {
@@ -15,6 +19,7 @@ export class UsersService {
     private usersRepository: Repository<User>,
     @InjectRepository(Role)
     private rolesRepository: Repository<Role>,
+    private readonly auditService: AuditService,
   ) {}
 
   async create(createUserDto: CreateUserDto, currentUser?: any) {
@@ -30,6 +35,7 @@ export class UsersService {
     }
 
     const salt = await bcrypt.genSalt();
+    // Mật khẩu mặc định 123456; bắt buộc đổi ở lần đăng nhập đầu tiên
     const hashedPassword = await bcrypt.hash(userData.password || '123456', salt);
 
     // 1 thời điểm chỉ 1 active / username: muốn tạo trùng phải xóa mềm thằng cũ trước
@@ -41,10 +47,21 @@ export class UsersService {
     const newUser = this.usersRepository.create({
       ...userData,
       password: hashedPassword,
+      // Admin đặt mật khẩu ban đầu -> buộc user đổi ở lần đăng nhập đầu tiên
+      mustChangePassword: true,
       roles: roleIds ? roleIds.map(id => ({ id })) : [],
     } as any);
     
-    return this.usersRepository.save(newUser);
+    const saved = (await this.usersRepository.save(newUser)) as unknown as User;
+    await this.auditService.log({
+      actorId: currentUser?.id,
+      actorUsername: currentUser?.username,
+      action: 'create',
+      subject: 'User',
+      targetId: saved.id,
+      details: { username: saved.username },
+    });
+    return saved;
   }
 
   async findAll(query?: { name?: string; username?: string; email?: string; role?: string; status?: string; page?: number; limit?: number; showDeleted?: string }, currentUser?: any, maxLimit = 100) {
@@ -82,13 +99,13 @@ export class UsersService {
     }
 
     if (query?.name) {
-      queryBuilder.andWhere('user.name LIKE :name ESCAPE \'\\\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
+      queryBuilder.andWhere('user.name LIKE :name ESCAPE \'!\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
     }
     if (query?.username) {
-      queryBuilder.andWhere('user.username LIKE :username ESCAPE \'\\\'', { username: `%${escapeLike(query.username).slice(0, 100)}%` });
+      queryBuilder.andWhere('user.username LIKE :username ESCAPE \'!\'', { username: `%${escapeLike(query.username).slice(0, 100)}%` });
     }
     if (query?.email) {
-      queryBuilder.andWhere('user.email LIKE :email ESCAPE \'\\\'', { email: `%${escapeLike(query.email).slice(0, 100)}%` });
+      queryBuilder.andWhere('user.email LIKE :email ESCAPE \'!\'', { email: `%${escapeLike(query.email).slice(0, 100)}%` });
     }
     if (query?.status) {
       if (query.status === 'active') {
@@ -201,6 +218,12 @@ export class UsersService {
     if ((updateData as any).email && (updateData as any).email !== (user as any).email) {
       await this.assertEmailAvailable((updateData as any).email, id);
     }
+
+    // Quyền/trạng thái thay đổi -> phải thu hồi token cũ ngay, tránh quyền cũ
+    // còn hiệu lực tới khi access token hết hạn (15 phút).
+    const rolesWillChange = roleIds !== undefined && this.haveRolesChanged(user.roles, roleIds);
+    const activeWillChange =
+      (updateData as any).isActive !== undefined && (updateData as any).isActive !== user.isActive;
     
     // Update basic fields
     Object.assign(user, updateData);
@@ -210,7 +233,20 @@ export class UsersService {
       user.roles = roleIds.map(id => ({ id } as any));
     }
     
-    return this.usersRepository.save(user);
+    const saved = await this.usersRepository.save(user);
+    if (rolesWillChange || activeWillChange) {
+      await this.bumpTokenVersion(id);
+    }
+
+    await this.auditService.log({
+      actorId: currentUser?.id,
+      actorUsername: currentUser?.username,
+      action: 'update',
+      subject: 'User',
+      targetId: saved.id,
+      details: { rolesChanged: rolesWillChange, activeChanged: activeWillChange },
+    });
+    return saved;
   }
 
   async remove(id: number, currentUser?: any) {
@@ -223,6 +259,13 @@ export class UsersService {
       if (result.affected === 0) {
         throw new NotFoundException(`User #${id} không tìm thấy`);
       }
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'delete',
+        subject: 'User',
+        targetId: id,
+      });
       return { message: 'Xóa người dùng thành công' };
     } catch (error) {
       if (error.errno === 1451 || error.code === 'ER_ROW_IS_REFERENCED_2') {
@@ -244,6 +287,13 @@ export class UsersService {
       if (result.affected === 0) {
         throw new NotFoundException(`User #${id} không tìm thấy`);
       }
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'hard-delete',
+        subject: 'User',
+        targetId: id,
+      });
       return { message: 'Xóa vĩnh viễn người dùng thành công' };
     } catch (error) {
       if (error.errno === 1451 || error.code === 'ER_ROW_IS_REFERENCED_2') {
@@ -275,6 +325,13 @@ export class UsersService {
     if (result.affected === 0) {
       throw new NotFoundException(`User #${id} không tìm thấy hoặc chưa bị xóa`);
     }
+    await this.auditService.log({
+      actorId: currentUser?.id,
+      actorUsername: currentUser?.username,
+      action: 'restore',
+      subject: 'User',
+      targetId: id,
+    });
     return { message: 'Khôi phục người dùng thành công' };
   }
 
@@ -283,13 +340,14 @@ export class UsersService {
   }
 
   // Dùng nội bộ cho đổi pass (tự đổi + admin reset), không đi qua UpdateUserDto
-  async updatePassword(id: number, plainPassword: string) {
+  async updatePassword(id: number, plainPassword: string, mustChangePassword = false) {
     const user = await this.usersRepository.findOneBy({ id });
     if (!user) {
       throw new NotFoundException(`User #${id} not found`);
     }
     const salt = await bcrypt.genSalt();
     user.password = await bcrypt.hash(plainPassword, salt);
+    user.mustChangePassword = mustChangePassword;
     await this.usersRepository.save(user);
     // Đá mọi session refresh cũ + tăng tokenVersion để access cũ hết hiệu lực
     await this.updateRefreshToken(id, null);
@@ -300,8 +358,9 @@ export class UsersService {
     await this.usersRepository.increment({ id }, 'tokenVersion', 1);
   }
 
-  // Admin reset pass về mặc định cho user. Chỉ admin/super_admin được gọi,
-  // và chỉ super_admin mới được reset acc super_admin.
+  // Admin reset pass về mật khẩu tạm ngẫu nhiên (trả 1 lần cho admin),
+  // bắt user đổi ở lần đăng nhập kế tiếp.
+  // Chỉ admin/super_admin được gọi, và chỉ super_admin mới được reset acc super_admin.
   async resetPassword(id: number, currentUser: any) {
     if (!currentUser || !(await this.isAdminOrSuperAdmin(currentUser))) {
       throw new ForbiddenException('Chỉ admin mới được đặt lại mật khẩu cho người khác');
@@ -319,8 +378,37 @@ export class UsersService {
     if (currentUser.id === id) {
       throw new ForbiddenException('Dùng chức năng tự đổi mật khẩu cho chính mình');
     }
-    await this.updatePassword(id, '123456');
-    return { message: `Đã đặt lại mật khẩu cho ${target.username} về mặc định` };
+    await this.updatePassword(id, '123456', true);
+    await this.auditService.log({
+      actorId: currentUser.id,
+      actorUsername: currentUser.username,
+      action: 'reset-password',
+      subject: 'User',
+      targetId: id,
+      details: { username: target.username },
+    });
+    return {
+      message: `Đã đặt lại mật khẩu cho ${target.username} về mặc định (123456). Người dùng phải đổi mật khẩu khi đăng nhập.`,
+    };
+  }
+
+  // Ghi nhận đăng nhập sai; đủ ngưỡng thì tạm khóa tài khoản (chống brute-force phân tán).
+  async recordFailedLogin(id: number): Promise<void> {
+    const user = await this.usersRepository.findOneBy({ id });
+    if (!user) return;
+    const attempts = (user.failedLoginAttempts ?? 0) + 1;
+    if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
+      await this.usersRepository.update(id, {
+        failedLoginAttempts: 0,
+        lockedUntil: new Date(Date.now() + LOGIN_LOCK_MINUTES * 60 * 1000),
+      });
+    } else {
+      await this.usersRepository.update(id, { failedLoginAttempts: attempts });
+    }
+  }
+
+  async resetLoginFailures(id: number): Promise<void> {
+    await this.usersRepository.update(id, { failedLoginAttempts: 0, lockedUntil: null });
   }
 
   private async getSuperAdminRoleId(): Promise<number | null> {

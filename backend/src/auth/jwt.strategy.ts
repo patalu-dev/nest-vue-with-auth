@@ -50,7 +50,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (((payload as any).tv ?? 0) !== (((user as any).tokenVersion ?? 0) as number)) {
       throw new UnauthorizedException('Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại');
     }
-    return { id: payload.sub, username: payload.username, roles: payload.roles };
+    // Luôn lấy roles hiện tại từ DB thay vì payload: role bị thu hồi phải mất
+    // hiệu lực ngay, không chờ access token hết hạn (IDOR/privilege stale).
+    return {
+      id: user.id,
+      username: user.username,
+      roles: (user.roles ?? []).map((r) => r.id),
+      mustChangePassword: !!user.mustChangePassword,
+    };
   }
 }
 

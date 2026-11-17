@@ -92,7 +92,6 @@ const handleSubmit = async () => {
                 name: name.value,
                 username: username.value,
                 email: email.value || null,
-                password: '123456',
                 isActive: true,
                 roleIds: roleIds.value
             }),

@@ -1,4 +1,5 @@
 import { DataSource } from 'typeorm';
+import { join } from 'path';
 import * as dotenv from 'dotenv';
 import { User } from './users/entities/user.entity';
 import { Role } from './roles/entities/role.entity';
@@ -24,5 +25,6 @@ export const AppDataSource = new DataSource({
   password: dbPassword,
   database: dbDatabase,
   entities: [User, Role, Permission],
-  synchronize: true,
+  migrations: [join(__dirname, 'migrations/*{.ts,.js}')],
+  synchronize: false,
 });

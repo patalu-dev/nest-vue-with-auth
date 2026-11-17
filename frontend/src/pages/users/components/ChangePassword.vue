@@ -48,10 +48,13 @@ const handleResetPass = async () => {
             throw new Error(errorData.message || 'Có lỗi xảy ra khi đặt lại mật khẩu')
         }
 
-        toast('Thông báo', {
-            description: `Đã đặt lại mật khẩu cho tài khoản ${props.user.username} về mặc định (123456)`,
+        const data = await response.json().catch(() => null)
+
+        toast('Đã đặt lại mật khẩu', {
+            description: data?.message || `Đã đặt lại mật khẩu của ${props.user.username} về 123456. Người dùng phải đổi khi đăng nhập.`,
             icon: h(CheckCircle, { class: 'text-green-500 w-5 h-5' }),
             position: 'top-center',
+            duration: 10000,
         });
 
         isOpen.value = false
@@ -83,6 +86,7 @@ const handleResetPass = async () => {
                 <AlertDialogDescription>
                     Bạn có chắc chắn muốn đặt lại mật khẩu của tài khoản <span class="font-semibold text-gray-900">{{
                         user.username }}</span> về mặc định <span class="font-bold text-primary">(123456)</span>?
+                    Người dùng sẽ phải đổi mật khẩu ở lần đăng nhập kế tiếp.
                 </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

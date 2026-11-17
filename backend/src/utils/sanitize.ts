@@ -19,9 +19,11 @@ export function sanitizeInput(input: unknown): string {
   }
 }
 
+// Dùng '!' làm escape char (ESCAPE '!') thay cho backslash: MySQL không chấp nhận
+// string literal '\' (gây ER_PARSE_ERROR) nên mọi query LIKE/ESCAPE sẽ fail.
 export function escapeLike(input: string): string {
   if (typeof input !== 'string') return input;
-  return input.replace(/[\\%_]/g, (m) => `\\${m}`);
+  return input.replace(/[!%_]/g, (m) => `!${m}`);
 }
 
 export function sanitizeObject(obj: any): any {

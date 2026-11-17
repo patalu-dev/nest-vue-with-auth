@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { AbilityFactory } from './ability.factory';
+import { AbilityFactory, AppAbility } from './ability.factory';
 import { CHECK_POLICIES_KEY, PolicyRule } from './check-policies.decorator';
 
 @Injectable()
@@ -47,8 +47,44 @@ export class PoliciesGuard implements CanActivate {
           `Bạn không có quyền "${policy.action}" trên "${subject}"`,
         );
       }
+
+      // CASL bỏ qua conditions khi subject là string -> nếu rule quyết định
+      // có conditions thì fail-closed thay vì cấp quyền vô điều kiện.
+      if (this.hasUnsupportedConditions(ability, policy.action, subject)) {
+        throw new ForbiddenException(
+          `Quyền "${policy.action}" trên "${subject}" yêu cầu điều kiện đối tượng (chưa được hỗ trợ)`,
+        );
+      }
     }
 
     return true;
+  }
+
+  private hasUnsupportedConditions(
+    ability: AppAbility,
+    action: string,
+    subject: string,
+  ): boolean {
+    const rules = (ability as any).rules as Array<{
+      action: string | string[];
+      subject: string | string[];
+      conditions?: unknown;
+    }>;
+
+    let lastMatchingRule: (typeof rules)[number] | undefined;
+    for (const rule of rules) {
+      const actions = Array.isArray(rule.action) ? rule.action : [rule.action];
+      const subjects = Array.isArray(rule.subject) ? rule.subject : [rule.subject];
+      const actionMatch = actions.includes('manage') || actions.includes(action);
+      const subjectMatch = subjects.includes('all') || subjects.includes(subject);
+      if (actionMatch && subjectMatch) {
+        lastMatchingRule = rule;
+      }
+    }
+
+    return (
+      lastMatchingRule?.conditions !== undefined &&
+      lastMatchingRule?.conditions !== null
+    );
   }
 }

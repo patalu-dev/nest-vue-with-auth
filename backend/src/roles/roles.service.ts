@@ -6,6 +6,7 @@ import { Role } from './entities/role.entity';
 import { Repository, In } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
 import { escapeLike } from '../utils/sanitize';
+import { AuditService } from '../audit/audit.service';
 
 @Injectable()
 export class RolesService {
@@ -14,9 +15,10 @@ export class RolesService {
     private rolesRepository: Repository<Role>,
     @InjectRepository(Permission)
     private permissionsRepository: Repository<Permission>,
+    private readonly auditService: AuditService,
   ) {}
 
-  async create(createRoleDto: CreateRoleDto) {
+  async create(createRoleDto: CreateRoleDto, currentUser?: any) {
     const { permissionIds, ...roleData } = createRoleDto;
     const newRole = this.rolesRepository.create(roleData);
 
@@ -27,7 +29,16 @@ export class RolesService {
     }
 
     try {
-      return await this.rolesRepository.save(newRole);
+      const saved = await this.rolesRepository.save(newRole);
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'create',
+        subject: 'Role',
+        targetId: saved.id,
+        details: { name: saved.name },
+      });
+      return saved;
     } catch (error) {
       this.handleDuplicateName(error);
     }
@@ -55,7 +66,7 @@ export class RolesService {
     }
 
     if (query?.name) {
-      queryBuilder.andWhere('role.name LIKE :name ESCAPE \'\\\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
+      queryBuilder.andWhere('role.name LIKE :name ESCAPE \'!\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
     }
 
     const [items, total] = await queryBuilder
@@ -116,7 +127,16 @@ export class RolesService {
     }
 
     try {
-      return await this.rolesRepository.save(role);
+      const saved = await this.rolesRepository.save(role);
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'update',
+        subject: 'Role',
+        targetId: saved.id,
+        details: { name: saved.name },
+      });
+      return saved;
     } catch (error) {
       this.handleDuplicateName(error);
     }
@@ -134,6 +154,13 @@ export class RolesService {
       if (result.affected === 0) {
         throw new NotFoundException(`Role #${id} không tìm thấy`);
       }
+      await this.auditService.log({
+        actorId: currentUser?.id,
+        actorUsername: currentUser?.username,
+        action: 'delete',
+        subject: 'Role',
+        targetId: id,
+      });
       return { message: 'Xóa vai trò thành công' };
     } catch (error) {
       // Check for foreign key constraint violation (MySQL 1451)
