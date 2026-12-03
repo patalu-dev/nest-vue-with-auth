@@ -212,7 +212,7 @@ const handleLogout = async () => {
             Đăng xuất
           </Button>
           <Button type="submit" :disabled="loading">
-            <Loader2 v-if="loading" class="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 v-if="loading" class="h-4 w-4 animate-spin" />
             {{ loading ? 'Đang xử lý...' : 'Đổi mật khẩu' }}
           </Button>
         </DialogFooter>

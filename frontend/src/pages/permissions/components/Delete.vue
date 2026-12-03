@@ -76,7 +76,7 @@ const handleDelete = async () => {
                 <Button variant="destructive" @click="handleDelete" :disabled="loading"
                     :class="{ 'opacity-80': loading }">
                     <template v-if="loading">
-                        <Loader2 class="w-4 h-4 mr-2 animate-spin" /> Đang xóa...
+                        <Loader2 class="w-4 h-4 animate-spin" /> Đang xóa...
                     </template>
                     <template v-else>
                         Xóa

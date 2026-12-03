@@ -29,6 +29,12 @@ const router = createRouter({
       meta: { requiresAuth: true, action: 'view', subject: 'Permission' },
     },
     {
+      path: '/audit-logs',
+      name: 'audit-logs.index',
+      component: () => import('@/pages/audit-logs/Index.vue'),
+      meta: { requiresAuth: true, action: 'view', subject: 'AuditLog' },
+    },
+    {
       path: '/dashboard',
       name: 'dashboard',
       component: () => import('@/pages/Dashboard.vue'),

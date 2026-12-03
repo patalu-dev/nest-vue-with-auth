@@ -89,7 +89,7 @@ const handleDeletePermanent = async () => {
                 <AlertDialogCancel :disabled="loading">Hủy</AlertDialogCancel>
                 <AlertDialogAction @click.prevent="handleDeletePermanent" :disabled="loading"
                     class="bg-red-600 hover:bg-red-700 text-white">
-                    <Loader2 v-if="showLoading" class="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 v-if="showLoading" class="h-4 w-4 animate-spin" />
                     {{ showLoading ? 'Đang xóa...' : 'Xác nhận xóa vĩnh viễn' }}
                 </AlertDialogAction>
             </AlertDialogFooter>

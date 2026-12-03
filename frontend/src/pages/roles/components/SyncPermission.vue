@@ -19,6 +19,7 @@ const isOpen = ref(false)
 const permissions = ref<any[]>([])
 const selectedPermissionIds = ref<number[]>([])
 const searchQuery = ref('')
+const appliedQuery = ref('')
 
 const fetchPermissions = async () => {
     fetching.value = true
@@ -44,16 +45,21 @@ watch(isOpen, async (newVal) => {
             selectedPermissionIds.value = []
         }
         searchQuery.value = ''
+        appliedQuery.value = ''
         await fetchPermissions()
     }
 })
+
+const applySearch = () => {
+    appliedQuery.value = searchQuery.value.trim()
+}
 
 // Group permissions by subject for better UI
 const groupedPermissions = computed(() => {
     const groups: Record<string, any[]> = {}
 
-    // Filter by search query
-    const query = searchQuery.value.toLowerCase()
+    // Filter by applied search query (chỉ cập nhật khi nhấn Enter)
+    const query = appliedQuery.value.toLowerCase()
     const filtered = permissions.value.filter(p => {
         if (!query) return true
         return (p.name?.toLowerCase().includes(query) ||
@@ -144,7 +150,7 @@ const handleSubmit = async () => {
                 <div class="mt-4 relative">
                     <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-600" />
                     <Input v-model="searchQuery" placeholder="Tìm kiếm theo action, subject hoặc mô tả..."
-                        class="pl-9 w-full" />
+                        class="pl-9 w-full" @keyup.enter="applySearch" />
                 </div>
             </DialogHeader>
             <div class="flex-1 overflow-y-auto px-6 py-2">
@@ -186,7 +192,7 @@ const handleSubmit = async () => {
                         <Loader2 class="w-4 h-4 animate-spin" /> Đang lưu...
                     </template>
                     <template v-else>
-                        <Save class="w-4 h-4" /> Lưu thay đổi
+                        <Save class="w-4 h-4" /> Lưu
                     </template>
                 </Button>
             </DialogFooter>

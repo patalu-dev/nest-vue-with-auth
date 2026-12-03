@@ -63,15 +63,18 @@ const handleClear = () => {
             <div class="grid grid-cols-2 md:grid-cols-5 gap-3">
                 <div class="flex flex-col gap-2">
                     <Label for="name">Họ tên</Label>
-                    <Input id="name" type="text" v-model="filters.name" placeholder="Họ tên" />
+                    <Input id="name" type="text" v-model="filters.name" placeholder="Họ tên"
+                        @keyup.enter="handleSearch" />
                 </div>
                 <div class="flex flex-col gap-2">
                     <Label for="username">Tài khoản</Label>
-                    <Input id="username" type="text" v-model="filters.username" placeholder="Nhập tài khoản" />
+                    <Input id="username" type="text" v-model="filters.username" placeholder="Nhập tài khoản"
+                        @keyup.enter="handleSearch" />
                 </div>
                 <div class="flex flex-col gap-2">
                     <Label for="email">Email</Label>
-                    <Input id="email" type="text" v-model="filters.email" placeholder="Nhập email" />
+                    <Input id="email" type="text" v-model="filters.email" placeholder="Nhập email"
+                        @keyup.enter="handleSearch" />
                 </div>
                 <div class="flex flex-col gap-2">
                     <Label for="role">Vai trò</Label>
@@ -109,7 +112,7 @@ const handleClear = () => {
             </div>
             <div class="flex gap-2 justify-end mt-4">
                 <Button variant="outline" @click="handleSearch" :disabled="loading">
-                    <Search class="h-4 w-4 mr-2" /> Tìm kiếm
+                    <Search class="h-4 w-4" /> Tìm kiếm
                 </Button>
                 <Button variant="secondary" size="icon" @click="handleClear" :disabled="loading">
                     <X class="h-4 w-4" aria-label="Xóa bộ lọc" />

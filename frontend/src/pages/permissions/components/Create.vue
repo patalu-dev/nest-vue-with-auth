@@ -171,6 +171,26 @@ const handleSubmit = async () => {
                         :class="{ 'border-red-500': errors.name }" @update:model-value="errors.name = ''" />
                     <p v-if="errors.name" class="text-[13px] text-red-500 font-medium">{{ errors.name }}</p>
                 </div>
+                <div class="grid gap-2">
+                    <Label class="text-gray-800">Mô tả</Label>
+                    <Input v-model="description" placeholder="VD: Tạo người dùng mới" :disabled="loading" />
+                </div>
+                <div class="grid gap-2">
+                    <Label class="text-gray-800">Subject <span class="text-red-500">*</span></Label>
+                    <Select v-model="subject" @update:model-value="errors.subject = ''">
+                        <SelectTrigger class="w-full" :class="{ 'border-red-500': errors.subject }">
+                            <SelectValue placeholder="Chọn subject" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectGroup>
+                                <SelectItem v-for="opt in subjectOptions" :key="opt" :value="opt">
+                                    {{ opt }}
+                                </SelectItem>
+                            </SelectGroup>
+                        </SelectContent>
+                    </Select>
+                    <p v-if="errors.subject" class="text-[13px] text-red-500">{{ errors.subject }}</p>
+                </div>
                 <div class="grid gap-2 p-3 border rounded-md bg-gray-50/30">
                     <Label class="text-gray-800 font-medium mb-1">Hành động (Actions) <span
                             class="text-red-500">*</span></Label>
@@ -193,32 +213,9 @@ const handleSubmit = async () => {
                         </div>
                     </div>
                     <div class="mt-2 pt-2 border-t border-dashed">
-                        <Label class="text-[11px] text-gray-500 uppercase">Hoặc nhập thủ công (ngăn cách bằng dấu
-                            phẩy):</Label>
-                        <Input v-model="action" placeholder="VD: custom_action, another_one" class="h-8 text-xs mt-1"
-                            :disabled="loading" />
+                        <p class="text-[11px] text-gray-500">Chọn một hoặc nhiều hành động ở trên.</p>
                     </div>
                     <p v-if="errors.action" class="text-[13px] text-red-500 mt-1">{{ errors.action }}</p>
-                </div>
-                <div class="grid gap-2">
-                    <Label class="text-gray-800">Subject <span class="text-red-500">*</span></Label>
-                    <Select v-model="subject" @update:model-value="errors.subject = ''">
-                        <SelectTrigger class="w-full" :class="{ 'border-red-500': errors.subject }">
-                            <SelectValue placeholder="Chọn subject" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectGroup>
-                                <SelectItem v-for="opt in subjectOptions" :key="opt" :value="opt">
-                                    {{ opt }}
-                                </SelectItem>
-                            </SelectGroup>
-                        </SelectContent>
-                    </Select>
-                    <p v-if="errors.subject" class="text-[13px] text-red-500">{{ errors.subject }}</p>
-                </div>
-                <div class="grid gap-2">
-                    <Label class="text-gray-800">Mô tả</Label>
-                    <Input v-model="description" placeholder="VD: Tạo người dùng mới" :disabled="loading" />
                 </div>
                 <div
                     class="flex items-center justify-between space-x-2 rounded-lg border p-3 bg-amber-50/30 border-amber-200">

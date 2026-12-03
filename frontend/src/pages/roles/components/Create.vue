@@ -121,10 +121,10 @@ const handleSubmit = async () => {
             <DialogFooter>
                 <Button type="submit" :disabled="loading" @click="handleSubmit">
                     <template v-if="showLoading">
-                        <Loader2 class="animate-spin mr-2 h-4 w-4" /> Đang lưu...
+                        <Loader2 class="animate-spin h-4 w-4" /> Đang lưu...
                     </template>
                     <template v-else>
-                        Lưu thay đổi
+                        Lưu
                     </template>
                 </Button>
             </DialogFooter>

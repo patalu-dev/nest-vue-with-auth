@@ -92,7 +92,7 @@ const handleResetPass = async () => {
             <AlertDialogFooter>
                 <AlertDialogCancel :disabled="loading">Hủy</AlertDialogCancel>
                 <AlertDialogAction @click.prevent="handleResetPass" :disabled="loading">
-                    <Loader2 v-if="showLoading" class="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 v-if="showLoading" class="h-4 w-4 animate-spin" />
                     {{ showLoading ? 'Đang xử lý...' : 'Xác nhận' }}
                 </AlertDialogAction>
             </AlertDialogFooter>

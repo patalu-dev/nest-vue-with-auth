@@ -38,6 +38,12 @@ const data = computed(() => {
       action: "view",
       subject: "Permission"
     },
+    {
+      title: "Audit Logs",
+      url: "/audit-logs",
+      action: "view",
+      subject: "AuditLog"
+    },
   ].filter(item => can(item.action, item.subject))
 
   const navMain = []

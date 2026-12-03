@@ -86,7 +86,7 @@ const handleRestore = async () => {
                 <AlertDialogCancel :disabled="loading">Hủy</AlertDialogCancel>
                 <AlertDialogAction @click.prevent="handleRestore" :disabled="loading"
                     class="bg-blue-600 hover:bg-blue-700">
-                    <Loader2 v-if="showLoading" class="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 v-if="showLoading" class="h-4 w-4 animate-spin" />
                     {{ showLoading ? 'Đang khôi phục...' : 'Khôi phục' }}
                 </AlertDialogAction>
             </AlertDialogFooter>

@@ -59,7 +59,6 @@ const displayedPages = computed(() => {
     return pages
 })
 const error = ref<string | null>(null)
-let searchTimeout: any = null
 
 // Fetch roles from backend
 const fetchRoles = async () => {
@@ -105,22 +104,21 @@ const syncFiltersFromUrl = () => {
     pagination.value.page = route.query.page ? parseInt(route.query.page as string) : 1
 }
 
-watch(() => filters.value.name, (newVal) => {
-    if (searchTimeout) clearTimeout(searchTimeout)
+// Enter ở ô tìm kiếm: áp dụng ngay, không chờ debounce
+const applySearch = () => {
+    if (filters.value.name === (route.query.name || '')) {
+        fetchRoles()
+        return
+    }
 
-    // Nếu giá trị nhập vào trùng với URL hiện tại thì không làm gì (tránh loop khi sync từ URL)
-    if (newVal === (route.query.name || '')) return
-
-    searchTimeout = setTimeout(() => {
-        router.replace({
-            query: {
-                ...route.query,
-                name: filters.value.name || undefined,
-                page: '1',
-            }
-        })
-    }, 500)
-})
+    router.replace({
+        query: {
+            ...route.query,
+            name: filters.value.name || undefined,
+            page: '1',
+        }
+    })
+}
 
 // Watch for URL changes (back/forward navigation, or manual updates)
 watch(() => route.query, () => {
@@ -149,8 +147,8 @@ onMounted(() => {
             <div class="flex items-center gap-2">
                 <div class="relative w-full md:w-64">
                     <Search class="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-                    <Input v-model="filters.name" placeholder="Tìm kiếm theo tên..."
-                        class="pl-8 h-9 shadow-none bg-white" />
+                    <Input v-model="filters.name" placeholder="Tìm kiếm theo tên..." class="pl-8 h-9 shadow-none bg-white"
+                        @keyup.enter="applySearch" />
                 </div>
                 <Create v-if="can('create', 'Role')" @success="fetchRoles" />
             </div>

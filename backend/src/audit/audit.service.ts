@@ -1,7 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from './entities/audit-log.entity';
+import { escapeLike } from '../utils/sanitize';
+import { AUDIT_DETAIL_SEARCH_KEYS } from './audit-detail-keys';
 
 export interface AuditEntry {
   actorId?: number | null;
@@ -28,7 +34,9 @@ export class AuditService {
     try {
       const record = this.auditRepository.create({
         actorId: entry.actorId ?? null,
-        actorUsername: entry.actorUsername ? String(entry.actorUsername).slice(0, 50) : null,
+        actorUsername: entry.actorUsername
+          ? String(entry.actorUsername).slice(0, 50)
+          : null,
         action: String(entry.action).slice(0, 50),
         subject: String(entry.subject).slice(0, 100),
         targetId:
@@ -45,32 +53,103 @@ export class AuditService {
     }
   }
 
-  async findAll(query?: {
-    action?: string;
-    subject?: string;
-    actor?: string;
-    page?: number;
-    limit?: number;
-  }) {
+  async findAll(
+    query?: {
+      search?: string;
+      detailSearch?: string;
+      action?: string;
+      subject?: string;
+      actor?: string;
+      targetId?: string;
+      success?: string;
+      from?: string;
+      to?: string;
+      page?: number;
+      limit?: number;
+    },
+    maxLimit = 100,
+  ) {
     const rawPage = Number(query?.page ?? 1);
     const rawLimit = Number(query?.limit ?? 20);
-    const page = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
-    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 20;
+    const page = Number.isFinite(rawPage)
+      ? Math.max(1, Math.floor(rawPage))
+      : 1;
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(maxLimit, Math.max(1, Math.floor(rawLimit)))
+      : 20;
 
     const qb = this.auditRepository
       .createQueryBuilder('log')
-      .orderBy('log.id', 'DESC')
+      .orderBy('log.createdAt', 'DESC')
+      .addOrderBy('log.id', 'DESC')
       .take(limit)
       .skip((page - 1) * limit);
 
+    if (query?.search) {
+      const pattern = `%${escapeLike(query.search).slice(0, 100)}%`;
+      qb.andWhere(
+        "(log.actorUsername LIKE :search ESCAPE '!' OR log.action LIKE :search ESCAPE '!' OR log.subject LIKE :search ESCAPE '!' OR log.targetId LIKE :search ESCAPE '!')",
+        { search: pattern },
+      );
+    }
+    if (query?.detailSearch) {
+      // Chỉ tìm trong các key được cấu hình cho subject đang chọn.
+      if (!query.subject) {
+        throw new BadRequestException(
+          'Cần chọn đối tượng (subject) để tìm trong chi tiết',
+        );
+      }
+      const keys = AUDIT_DETAIL_SEARCH_KEYS[query.subject];
+      if (!keys || keys.length === 0) {
+        throw new BadRequestException(
+          'Đối tượng (subject) không hỗ trợ tìm kiếm chi tiết',
+        );
+      }
+      const detailPattern = `%${escapeLike(query.detailSearch).slice(0, 100)}%`;
+      const conditions = keys.map(
+        (key) =>
+          `JSON_UNQUOTE(JSON_EXTRACT(log.details, '$."${key}"')) LIKE :detailSearch ESCAPE '!'`,
+      );
+      qb.andWhere(`(${conditions.join(' OR ')})`, {
+        detailSearch: detailPattern,
+      });
+    }
     if (query?.action) {
-      qb.andWhere('log.action = :action', { action: query.action.slice(0, 50) });
+      qb.andWhere('log.action = :action', {
+        action: query.action.slice(0, 50),
+      });
     }
     if (query?.subject) {
-      qb.andWhere('log.subject = :subject', { subject: query.subject.slice(0, 100) });
+      qb.andWhere('log.subject = :subject', {
+        subject: query.subject.slice(0, 100),
+      });
     }
     if (query?.actor) {
-      qb.andWhere('log.actorUsername = :actor', { actor: query.actor.slice(0, 50) });
+      qb.andWhere('log.actorUsername = :actor', {
+        actor: query.actor.slice(0, 50),
+      });
+    }
+    if (query?.targetId) {
+      qb.andWhere('log.targetId = :targetId', {
+        targetId: query.targetId.slice(0, 100),
+      });
+    }
+    if (query?.success === 'true' || query?.success === 'false') {
+      qb.andWhere('log.success = :success', {
+        success: query.success === 'true',
+      });
+    }
+    if (query?.from) {
+      const from = new Date(query.from);
+      if (!Number.isNaN(from.getTime())) {
+        qb.andWhere('log.createdAt >= :from', { from });
+      }
+    }
+    if (query?.to) {
+      const to = new Date(query.to);
+      if (!Number.isNaN(to.getTime())) {
+        qb.andWhere('log.createdAt <= :to', { to });
+      }
     }
 
     const [items, total] = await qb.getManyAndCount();
@@ -81,5 +160,32 @@ export class AuditService {
       limit,
       totalPages: Math.ceil(total / limit),
     };
+  }
+
+  // Export dùng chung filter với findAll nhưng có trần riêng 5000 bản ghi.
+  async exportAll(query?: {
+    search?: string;
+    detailSearch?: string;
+    action?: string;
+    subject?: string;
+    actor?: string;
+    targetId?: string;
+    success?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const result = await this.findAll(
+      { ...(query ?? {}), page: 1, limit: 5000 },
+      5000,
+    );
+    return { items: result.items, total: result.total };
+  }
+
+  async findOne(id: number) {
+    const log = await this.auditRepository.findOne({ where: { id } });
+    if (!log) {
+      throw new NotFoundException(`Audit log #${id} not found`);
+    }
+    return log;
   }
 }
