@@ -147,7 +147,7 @@ const handleSubmit = async () => {
                 <DialogDescription>
                     Chọn các thao tác (Action) tương ứng với từng đối tượng (Subject).
                 </DialogDescription>
-                <div class="mt-4 relative">
+                <div class="mt-4 relative w-full md:w-1/2">
                     <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-600" />
                     <Input v-model="searchQuery" placeholder="Tìm kiếm theo action, subject hoặc mô tả..."
                         class="pl-9 w-full" @keyup.enter="applySearch" />
