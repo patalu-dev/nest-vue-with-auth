@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { user } from '@/composables/authState'
+import { createAuthGuard } from './guards'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -55,43 +56,6 @@ const router = createRouter({
   ],
 })
 
-router.beforeEach((to, _from) => {
-  if (to.meta.requiresAuth && !user.value) {
-    return { name: 'login', query: { redirect: to.fullPath } }
-  }
-
-  // Bắt buộc đổi mật khẩu lần đầu / sau khi admin reset:
-  // giữ ở màn login, dialog đổi mật khẩu sẽ tự bật.
-  if (user.value?.mustChangePassword && to.name !== 'login') {
-    return { name: 'login' }
-  }
-
-  if (to.name === 'login' && user.value && !user.value.mustChangePassword) {
-    return { name: 'dashboard' }
-  }
-
-  // Enforce phân quyền FE (BE vẫn là chốt chặn): route có meta.action/subject mà không đủ quyền -> dashboard
-  const action = to.meta.action as string | undefined
-  const subject = to.meta.subject as string | undefined
-  if (action && subject && user.value && !hasPermission(user.value, action, subject)) {
-    return { name: 'dashboard' }
-  }
-})
-
-function hasPermission(u: any, action: string, subject: string): boolean {
-  try {
-    const perms: any[] = Array.isArray(u.roles)
-      ? u.roles.flatMap((r: any) => (Array.isArray(r.permissions) ? r.permissions : []))
-      : []
-    const list: any[] = perms.length > 0 ? perms : (Array.isArray(u.permissions) ? u.permissions : [])
-    const match = (p: any) =>
-      (p.action === 'manage' || p.action === action || (typeof p.action === 'string' && p.action.split(',').map((a: string) => a.trim()).includes(action))) &&
-      (p.subject === 'all' || p.subject === subject)
-    if (list.some((p: any) => p.inverted && match(p))) return false
-    return list.some((p: any) => !p.inverted && match(p))
-  } catch {
-    return false
-  }
-}
+router.beforeEach(createAuthGuard(() => user.value))
 
 export default router

@@ -3,8 +3,9 @@ import router from '@/router'
 import { API_BASE_URL } from '@/lib/api-config'
 import { toast } from 'vue-sonner'
 import { XCircle } from 'lucide-vue-next'
-import { user, token, refreshToken, lastActivity, isSessionExpired } from './authState'
+import { user, lastActivity, isSessionExpired } from './authState'
 import { applyCsrfHeader } from '@/lib/csrf'
+import { can as checkPermission } from '@/lib/permissions'
 
 const INACTIVITY_ENABLED = import.meta.env.VITE_INACTIVITY_ENABLED !== 'false'
 const INACTIVITY_LIMIT = 30 * 60 * 1000 // 30 minutes
@@ -18,8 +19,6 @@ export function useAuth() {
   }
 
   const clearAuth = () => {
-    token.value = null
-    refreshToken.value = null
     user.value = null
     localStorage.removeItem('user')
     
@@ -154,81 +153,11 @@ export function useAuth() {
     }
   }
 
-  const can = (action: string, subject: string, data?: any) => {
-    if (!user.value) return false
-    
-    try {
-      // Helper to check conditions
-      const checkConditions = (conditions: any, data: any) => {
-        if (!conditions) return true
-        if (!data) return false
-
-        try {
-          const rawCond = typeof conditions === 'string'
-            ? conditions
-            : JSON.stringify(conditions);
-
-          let resolvedStr = rawCond.replace(/"\$\{user\.id\}"/g, JSON.stringify(String(user.value.id)));
-          resolvedStr = resolvedStr.replace(/"\$\{user\.username\}"/g, JSON.stringify(user.value.username));
-          resolvedStr = resolvedStr.replace(/\$\{user\.id\}/g, String(user.value.id));
-          resolvedStr = resolvedStr.replace(/\$\{user\.username\}/g, String(user.value.username));
-
-          const condObj = JSON.parse(resolvedStr);
-          for (const key in condObj) {
-            if (String(data[key]) !== String(condObj[key])) return false
-          }
-          return true
-        } catch (e) {
-          return false
-        }
-      }
-
-      // Flatten all permissions from all roles
-      let allPermissions: any[] = []
-      
-      if (user.value.roles && Array.isArray(user.value.roles)) {
-        allPermissions = user.value.roles.flatMap((role: any) => 
-          Array.isArray(role.permissions) ? role.permissions : []
-        )
-      }
-
-      // Fallback nếu permissions nằm trực tiếp trong user
-      if (allPermissions.length === 0 && Array.isArray(user.value.permissions)) {
-        allPermissions = user.value.permissions
-      }
-
-      // 1. Check for ANY 'cannot' (inverted) permissions that match
-      const isForbidden = allPermissions.some((p: any) => {
-        if (!p.inverted) return false
-        const actionMatch = (p.action === 'manage' || p.action === action || (p.action.includes(',') && p.action.split(',').map((a: string) => a.trim()).includes(action)))
-        const subjectMatch = (p.subject === 'all' || p.subject === subject)
-        return actionMatch && subjectMatch && checkConditions(p.conditions, data)
-      })
-
-      if (isForbidden) {
-        return false
-      }
-
-      // 2. Check for ANY 'can' (regular) permissions that match
-      const isAllowed = allPermissions.some((p: any) => {
-        if (p.inverted) return false
-        const actionMatch = (p.action === 'manage' || p.action === action || (p.action.includes(',') && p.action.split(',').map((a: string) => a.trim()).includes(action)))
-        const subjectMatch = (p.subject === 'all' || p.subject === subject)
-        return actionMatch && subjectMatch && checkConditions(p.conditions, data)
-      })
-
-      if (isAllowed) return true
-
-      return false
-    } catch (e) {
-      if (import.meta.env.DEV) console.error('Permission check error:', e)
-      return false
-    }
-  }
+  const can = (action: string, subject: string, data?: any) =>
+    checkPermission(user.value, action, subject, data)
 
   return {
     user,
-    token,
     login,
     logout,
     setAuth,
