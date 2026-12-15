@@ -4,6 +4,14 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request } from 'express';
 import { UsersService } from '../users/users.service';
+import type {
+  JwtPayload,
+  JwtUser,
+} from './interfaces/authenticated-request.interface';
+
+type RequestWithCookies = Omit<Request, 'cookies'> & {
+  cookies?: Record<string, string | undefined>;
+};
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -20,14 +28,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         'JWT_SECRET must be at least 32 characters long (generate with: openssl rand -base64 48)',
       );
     }
-    
+
     super({
       jwtFromRequest: ExtractJwt.fromExtractors([
-        (request: Request) => {
+        (request: RequestWithCookies) => {
           let token: string | null = null;
           // Try to get token from cookie first
           if (request && request.cookies) {
-            token = request.cookies['access_token'];
+            token = request.cookies['access_token'] ?? null;
           }
           // Fallback to Authorization header
           if (!token && request.headers.authorization) {
@@ -39,16 +47,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       ignoreExpiration: false,
       secretOrKey: jwtSecret,
     });
-
   }
 
-  async validate(payload: any) {
+  async validate(payload: JwtPayload): Promise<JwtUser> {
     const user = await this.usersService.findOne(payload.sub);
-    if (!user || !(user as any).isActive) {
-      throw new UnauthorizedException('Tài khoản không tồn tại hoặc đã bị khóa');
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException(
+        'Tài khoản không tồn tại hoặc đã bị khóa',
+      );
     }
-    if (((payload as any).tv ?? 0) !== (((user as any).tokenVersion ?? 0) as number)) {
-      throw new UnauthorizedException('Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại');
+    if ((payload.tv ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new UnauthorizedException(
+        'Phiên đăng nhập đã hết hiệu lực, vui lòng đăng nhập lại',
+      );
     }
     // Luôn lấy roles hiện tại từ DB thay vì payload: role bị thu hồi phải mất
     // hiệu lực ngay, không chờ access token hết hạn (IDOR/privilege stale).
@@ -60,4 +71,3 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     };
   }
 }
-

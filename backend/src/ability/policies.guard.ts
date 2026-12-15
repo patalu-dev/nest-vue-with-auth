@@ -7,6 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { AbilityFactory, AppAbility } from './ability.factory';
 import { CHECK_POLICIES_KEY, PolicyRule } from './check-policies.decorator';
+import type { AuthenticatedRequest } from '../auth/interfaces/authenticated-request.interface';
 
 @Injectable()
 export class PoliciesGuard implements CanActivate {
@@ -26,7 +27,7 @@ export class PoliciesGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request.user;
 
     if (!user) {
@@ -65,7 +66,7 @@ export class PoliciesGuard implements CanActivate {
     action: string,
     subject: string,
   ): boolean {
-    const rules = (ability as any).rules as Array<{
+    const rules = ability.rules as Array<{
       action: string | string[];
       subject: string | string[];
       conditions?: unknown;
@@ -74,9 +75,13 @@ export class PoliciesGuard implements CanActivate {
     let lastMatchingRule: (typeof rules)[number] | undefined;
     for (const rule of rules) {
       const actions = Array.isArray(rule.action) ? rule.action : [rule.action];
-      const subjects = Array.isArray(rule.subject) ? rule.subject : [rule.subject];
-      const actionMatch = actions.includes('manage') || actions.includes(action);
-      const subjectMatch = subjects.includes('all') || subjects.includes(subject);
+      const subjects = Array.isArray(rule.subject)
+        ? rule.subject
+        : [rule.subject];
+      const actionMatch =
+        actions.includes('manage') || actions.includes(action);
+      const subjectMatch =
+        subjects.includes('all') || subjects.includes(subject);
       if (actionMatch && subjectMatch) {
         lastMatchingRule = rule;
       }

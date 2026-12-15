@@ -1,17 +1,18 @@
 import sanitizeHtml from 'sanitize-html';
 
 export function sanitizeInput(input: unknown): string {
-  if (typeof input !== 'string') return input as any;
+  if (typeof input !== 'string') return input as string;
   if (!input) return '';
 
   try {
     return sanitizeHtml(input, {
       allowedTags: [], // Disallow all HTML tags
       allowedAttributes: {},
-      textFilter: function(text) {
-        return text.replace(/&/g, '&amp;')
-                   .replace(/</g, '&lt;')
-                   .replace(/>/g, '&gt;');
+      textFilter: function (text) {
+        return text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
       },
     });
   } catch {
@@ -26,24 +27,25 @@ export function escapeLike(input: string): string {
   return input.replace(/[!%_]/g, (m) => `!${m}`);
 }
 
-export function sanitizeObject(obj: any): any {
+export function sanitizeObject<T>(obj: T): T {
   if (!obj || typeof obj !== 'object') return obj;
-  
-  const sanitized: any = Array.isArray(obj) ? [] : {};
-  
-  for (const key in obj) {
-    if (obj.hasOwnProperty(key)) {
-      const value = obj[key];
-      
-      if (typeof value === 'string') {
-        sanitized[key] = sanitizeInput(value);
-      } else if (typeof value === 'object') {
-        sanitized[key] = sanitizeObject(value);
-      } else {
-        sanitized[key] = value;
-      }
+
+  const source = obj as Record<string, unknown>;
+  const sanitized: Record<string, unknown> = Array.isArray(obj)
+    ? ([] as unknown as Record<string, unknown>)
+    : {};
+
+  for (const key of Object.keys(source)) {
+    const value = source[key];
+
+    if (typeof value === 'string') {
+      sanitized[key] = sanitizeInput(value);
+    } else if (value && typeof value === 'object') {
+      sanitized[key] = sanitizeObject(value);
+    } else {
+      sanitized[key] = value;
     }
   }
-  
-  return sanitized;
+
+  return sanitized as T;
 }

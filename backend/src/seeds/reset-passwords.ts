@@ -7,7 +7,7 @@ import { Role } from '../roles/entities/role.entity';
 
 /**
  * Script to reset all user passwords to '123456'
- * 
+ *
  * Usage: npx ts-node src/seeds/reset-passwords.ts
  */
 
@@ -44,7 +44,9 @@ async function resetPasswords() {
     return;
   }
 
-  console.log(`🔍 Found ${users.length} users. Generating hash for "123456"...`);
+  console.log(
+    `🔍 Found ${users.length} users. Generating hash for "123456"...`,
+  );
   const salt = await bcrypt.genSalt();
   const hashedPassword = await bcrypt.hash('123456', salt);
 

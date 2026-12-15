@@ -7,10 +7,7 @@ import { RolesController } from './roles.controller';
 import { AbilityModule } from '../ability/ability.module';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([Role, Permission]),
-    AbilityModule,
-  ],
+  imports: [TypeOrmModule.forFeature([Role, Permission]), AbilityModule],
   controllers: [RolesController],
   providers: [RolesService],
   exports: [RolesService],

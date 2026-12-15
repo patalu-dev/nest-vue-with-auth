@@ -3,7 +3,7 @@ import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { UsersModule } from '../users/users.module';
 import { PassportModule } from '@nestjs/passport';
-import { JwtModule } from '@nestjs/jwt';
+import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { JwtStrategy } from './jwt.strategy';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
@@ -27,7 +27,10 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
         return {
           secret,
           signOptions: {
-            expiresIn: configService.get<any>('JWT_EXPIRATION', '15m'),
+            expiresIn: configService.get<string>(
+              'JWT_EXPIRATION',
+              '15m',
+            ) as JwtSignOptions['expiresIn'],
           },
         };
       },
@@ -37,4 +40,3 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
   controllers: [AuthController],
 })
 export class AuthModule {}
-

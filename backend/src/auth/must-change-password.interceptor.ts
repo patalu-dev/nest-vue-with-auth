@@ -8,6 +8,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
 import { ALLOW_WHEN_MUST_CHANGE_PASSWORD } from './must-change-password.decorator';
+import type { AuthenticatedRequest } from './interfaces/authenticated-request.interface';
 
 /**
  * Chặn mọi API cần đăng nhập khi user chưa đổi mật khẩu lần đầu/admin-reset.
@@ -18,7 +19,7 @@ export class MustChangePasswordInterceptor implements NestInterceptor {
   constructor(private readonly reflector: Reflector) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const user = request?.user;
 
     if (!user?.mustChangePassword) {

@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException, ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { CreateRoleDto } from './dto/create-role.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -7,6 +12,13 @@ import { Repository, In } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
 import { escapeLike } from '../utils/sanitize';
 import { AuditService } from '../audit/audit.service';
+import type { JwtUser } from '../auth/interfaces/authenticated-request.interface';
+
+/** MySQL driver error có errno/code; catch variable không được type sẵn. */
+function getDatabaseError(error: unknown): { errno?: number; code?: string } {
+  if (typeof error !== 'object' || error === null) return {};
+  return error;
+}
 
 @Injectable()
 export class RolesService {
@@ -18,7 +30,7 @@ export class RolesService {
     private readonly auditService: AuditService,
   ) {}
 
-  async create(createRoleDto: CreateRoleDto, currentUser?: any) {
+  async create(createRoleDto: CreateRoleDto, currentUser?: JwtUser) {
     const { permissionIds, ...roleData } = createRoleDto;
     const newRole = this.rolesRepository.create(roleData);
 
@@ -44,19 +56,29 @@ export class RolesService {
     }
   }
 
-  async findAll(query?: { name?: string; page?: number; limit?: number }, currentUser?: any) {
-    const rawPage = Number((query as any)?.page ?? 1);
-    const rawLimit = Number((query as any)?.limit ?? 10);
-    const page = Number.isFinite(rawPage) ? Math.max(1, Math.floor(rawPage)) : 1;
-    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 10;
+  async findAll(
+    query?: { name?: string; page?: number; limit?: number },
+    currentUser?: JwtUser,
+  ) {
+    const rawPage = Number(query?.page ?? 1);
+    const rawLimit = Number(query?.limit ?? 10);
+    const page = Number.isFinite(rawPage)
+      ? Math.max(1, Math.floor(rawPage))
+      : 1;
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(100, Math.max(1, Math.floor(rawLimit)))
+      : 10;
     const skip = (page - 1) * limit;
 
-    const queryBuilder = this.rolesRepository.createQueryBuilder('role')
+    const queryBuilder = this.rolesRepository
+      .createQueryBuilder('role')
       .leftJoinAndSelect('role.permissions', 'permission');
 
     // 1. Tìm ID của role super_admin
-    const superAdminRole = await this.rolesRepository.findOne({ where: { name: 'super_admin' } });
-    
+    const superAdminRole = await this.rolesRepository.findOne({
+      where: { name: 'super_admin' },
+    });
+
     // 2. Kiểm tra xem user hiện tại có phải là super_admin không
     const isSuperAdmin = await this.isSuperAdmin(currentUser, superAdminRole);
 
@@ -66,7 +88,9 @@ export class RolesService {
     }
 
     if (query?.name) {
-      queryBuilder.andWhere('role.name LIKE :name ESCAPE \'!\'', { name: `%${escapeLike(query.name).slice(0, 100)}%` });
+      queryBuilder.andWhere("role.name LIKE :name ESCAPE '!'", {
+        name: `%${escapeLike(query.name).slice(0, 100)}%`,
+      });
     }
 
     const [items, total] = await queryBuilder
@@ -84,7 +108,7 @@ export class RolesService {
     };
   }
 
-  async findOne(id: number, currentUser?: any) {
+  async findOne(id: number, currentUser?: JwtUser) {
     const role = await this.rolesRepository.findOne({
       where: { id },
       relations: ['permissions'],
@@ -92,13 +116,23 @@ export class RolesService {
     if (!role) {
       throw new NotFoundException(`Role #${id} not found`);
     }
-    if (role.name === 'super_admin' && currentUser && !(await this.isSuperAdmin(currentUser))) {
-      throw new ForbiddenException('Chỉ super_admin mới được xem vai trò super_admin');
+    if (
+      role.name === 'super_admin' &&
+      currentUser &&
+      !(await this.isSuperAdmin(currentUser))
+    ) {
+      throw new ForbiddenException(
+        'Chỉ super_admin mới được xem vai trò super_admin',
+      );
     }
     return role;
   }
 
-  async update(id: number, updateRoleDto: UpdateRoleDto, currentUser?: any) {
+  async update(
+    id: number,
+    updateRoleDto: UpdateRoleDto,
+    currentUser?: JwtUser,
+  ) {
     const { permissionIds, ...updateData } = updateRoleDto;
 
     const role = await this.rolesRepository.findOne({
@@ -110,8 +144,14 @@ export class RolesService {
       throw new NotFoundException(`Role #${id} not found`);
     }
 
-    if (role.name === 'super_admin' && currentUser && !(await this.isSuperAdmin(currentUser))) {
-      throw new ForbiddenException('Chỉ super_admin mới được sửa vai trò super_admin');
+    if (
+      role.name === 'super_admin' &&
+      currentUser &&
+      !(await this.isSuperAdmin(currentUser))
+    ) {
+      throw new ForbiddenException(
+        'Chỉ super_admin mới được sửa vai trò super_admin',
+      );
     }
 
     Object.assign(role, updateData);
@@ -142,11 +182,16 @@ export class RolesService {
     }
   }
 
-  async remove(id: number, currentUser?: any) {
+  async remove(id: number, currentUser?: JwtUser) {
     if (currentUser) {
       const target = await this.rolesRepository.findOne({ where: { id } });
-      if (target?.name === 'super_admin' && !(await this.isSuperAdmin(currentUser))) {
-        throw new ForbiddenException('Chỉ super_admin mới được xóa vai trò super_admin');
+      if (
+        target?.name === 'super_admin' &&
+        !(await this.isSuperAdmin(currentUser))
+      ) {
+        throw new ForbiddenException(
+          'Chỉ super_admin mới được xóa vai trò super_admin',
+        );
       }
     }
     try {
@@ -164,7 +209,8 @@ export class RolesService {
       return { message: 'Xóa vai trò thành công' };
     } catch (error) {
       // Check for foreign key constraint violation (MySQL 1451)
-      if (error.errno === 1451 || error.code === 'ER_ROW_IS_REFERENCED_2') {
+      const dbError = getDatabaseError(error);
+      if (dbError.errno === 1451 || dbError.code === 'ER_ROW_IS_REFERENCED_2') {
         throw new ConflictException(
           'Không thể xóa vai trò này vì đang có người dùng sử dụng. Vui lòng gỡ vai trò khỏi tất cả người dùng trước khi thực hiện xóa.',
         );
@@ -173,19 +219,26 @@ export class RolesService {
     }
   }
 
-  private async isSuperAdmin(currentUser?: any, superAdminRole?: any): Promise<boolean> {
+  private async isSuperAdmin(
+    currentUser?: JwtUser,
+    superAdminRole?: Role | null,
+  ): Promise<boolean> {
     if (!currentUser || !Array.isArray(currentUser.roles)) return false;
-    const role = superAdminRole ?? (await this.rolesRepository.findOne({ where: { name: 'super_admin' } }));
+    const role =
+      superAdminRole ??
+      (await this.rolesRepository.findOne({ where: { name: 'super_admin' } }));
     if (!role) return false;
     return currentUser.roles.includes(role.id);
   }
 
   // Trùng tên vai trò (unique) -> 409 thay vì 500
-  private handleDuplicateName(error: any): never {
-    if (error?.errno === 1062 || error?.code === 'ER_DUP_ENTRY') {
-      throw new ConflictException('Tên vai trò đã tồn tại, vui lòng chọn tên khác');
+  private handleDuplicateName(error: unknown): never {
+    const dbError = getDatabaseError(error);
+    if (dbError.errno === 1062 || dbError.code === 'ER_DUP_ENTRY') {
+      throw new ConflictException(
+        'Tên vai trò đã tồn tại, vui lòng chọn tên khác',
+      );
     }
     throw error;
   }
 }
-

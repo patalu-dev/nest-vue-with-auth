@@ -54,10 +54,14 @@ export class AddPasswordSecurityAndAudit1700000000001 implements MigrationInterf
       await queryRunner.query('ALTER TABLE `users` DROP COLUMN `lockedUntil`');
     }
     if (await queryRunner.hasColumn('users', 'failedLoginAttempts')) {
-      await queryRunner.query('ALTER TABLE `users` DROP COLUMN `failedLoginAttempts`');
+      await queryRunner.query(
+        'ALTER TABLE `users` DROP COLUMN `failedLoginAttempts`',
+      );
     }
     if (await queryRunner.hasColumn('users', 'mustChangePassword')) {
-      await queryRunner.query('ALTER TABLE `users` DROP COLUMN `mustChangePassword`');
+      await queryRunner.query(
+        'ALTER TABLE `users` DROP COLUMN `mustChangePassword`',
+      );
     }
   }
 }

@@ -5,6 +5,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { randomBytes, timingSafeEqual } from 'crypto';
+import type { Request } from 'express';
 
 export const CSRF_COOKIE_NAME = 'csrf_token';
 export const CSRF_HEADER_NAME = 'x-csrf-token';
@@ -29,7 +30,7 @@ function tokensEqual(a: string, b: string): boolean {
 @Injectable()
 export class CsrfGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<Request>();
     const method = String(request.method || '').toUpperCase();
     if (SAFE_METHODS.has(method)) {
       return true;
@@ -40,14 +41,17 @@ export class CsrfGuard implements CanActivate {
       return true;
     }
 
-    const cookies = request.cookies || {};
-    const hasSessionCookie = Boolean(cookies.access_token || cookies.refresh_token);
+    const rawCookies: unknown = request.cookies ?? {};
+    const cookies = rawCookies as Record<string, string | undefined>;
+    const hasSessionCookie = Boolean(
+      cookies.access_token || cookies.refresh_token,
+    );
     if (!hasSessionCookie) {
       return true;
     }
 
     const cookieToken = cookies[CSRF_COOKIE_NAME];
-    const headerToken = request.headers?.[CSRF_HEADER_NAME];
+    const headerToken = request.headers[CSRF_HEADER_NAME];
     if (
       typeof cookieToken !== 'string' ||
       typeof headerToken !== 'string' ||

@@ -1,5 +1,6 @@
 allowBuilds:
   '@nestjs/core': false
+  '@parcel/watcher': false
   bcrypt: false
   unrs-resolver: false
 minimumReleaseAgeExclude:
@@ -21,3 +22,7 @@ overrides:
   # security: IP spoofing (throttle bypass) + JS injection (dev/test tooling)
   proxy-addr: ^2.0.8
   handlebars: ^4.7.10
+  # security: command/argument injection on Windows (cross-spawn) + glob/minimatch DoS
+  # Pin trong major hiện tại để tránh nhảy major ngoài ý muốn.
+  cross-spawn: '^7.1.1'
+  'typeorm>glob': '^14.0.6'

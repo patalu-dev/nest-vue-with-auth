@@ -14,7 +14,9 @@ const dbPassword = process.env.DB_PASSWORD;
 const dbDatabase = process.env.DB_DATABASE;
 
 if (!dbHost || !dbPort || !dbUsername || !dbPassword || !dbDatabase) {
-  throw new Error('Database environment variables (DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_DATABASE) are required');
+  throw new Error(
+    'Database environment variables (DB_HOST, DB_PORT, DB_USERNAME, DB_PASSWORD, DB_DATABASE) are required',
+  );
 }
 
 export const AppDataSource = new DataSource({

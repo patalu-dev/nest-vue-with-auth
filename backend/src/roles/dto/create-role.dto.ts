@@ -24,7 +24,9 @@ export class CreateRoleDto {
   })
   @IsOptional()
   @MaxLength(255)
-  @Transform(({ value }) => (value ? sanitizeInput(value) : value))
+  @Transform(
+    ({ value }) => (value ? sanitizeInput(value) : value) as string | undefined,
+  )
   description?: string;
 
   @IsBoolean()

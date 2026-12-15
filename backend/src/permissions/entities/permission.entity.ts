@@ -2,8 +2,6 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
-  CreateDateColumn,
-  UpdateDateColumn,
   BeforeInsert,
   BeforeUpdate,
 } from 'typeorm';
@@ -47,9 +45,9 @@ export class Permission {
     this.createdAt = new Date();
     this.updatedAt = new Date();
   }
-  
+
   @BeforeUpdate()
-    setUpdatedAt() {
-      this.updatedAt = new Date();
-    }
+  setUpdatedAt() {
+    this.updatedAt = new Date();
+  }
 }
