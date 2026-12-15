@@ -3,7 +3,27 @@
   "rootDir": ".",
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
+  "setupFiles": ["<rootDir>/setup-env.ts"],
+  "testTimeout": 30000,
   "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
-  }
+    "^.+\\.ts$": "ts-jest",
+    "^.+\\.js$": [
+      "babel-jest",
+      {
+        "presets": [
+          [
+            "@babel/preset-env",
+            {
+              "targets": {
+                "node": "current"
+              }
+            }
+          ]
+        ]
+      }
+    ]
+  },
+  "transformIgnorePatterns": [
+    "node_modules[\\\\/](?!(?:\\.pnpm[\\\\/](?:htmlparser2|domhandler|domelementtype|domutils|dom-serializer|entities)@[^\\\\/]+[\\\\/]node_modules[\\\\/])?(?:htmlparser2|domhandler|domelementtype|domutils|dom-serializer|entities)[\\\\/])"
+  ]
 }

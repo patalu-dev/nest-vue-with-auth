@@ -1,0 +1,31 @@
+# MySQL riêng cho test/e2e — KHÔNG dùng chung với DB dev/production.
+# Chạy: docker compose -f docker-compose.test.yml up -d
+# Cổng 3307 để tránh trùng MySQL local (3306).
+services:
+  mysql-test:
+    image: mysql:8.4
+    container_name: nest-vue-with-auth-test-db
+    environment:
+      MYSQL_ROOT_PASSWORD: test-root-password
+      MYSQL_DATABASE: nest_vue_with_auth_test
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - '3307:3306'
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'mysqladmin',
+          'ping',
+          '-h',
+          '127.0.0.1',
+          '-ptest-root-password',
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 30
