@@ -18,6 +18,7 @@ overrides:
   multer@>=2.0.0 <2.5.0: ^2.5.0
   qs@>=6.11.1 <6.16.1: ^6.17.1
   sanitize-html@<2.18.2: ^2.18.2
+  semver@>=7.0.0 <7.8.6: ^7.8.6
   uuid@<11.1.1: ^11.1.1
   # security: IP spoofing (throttle bypass) + JS injection (dev/test tooling)
   proxy-addr: ^2.0.8
