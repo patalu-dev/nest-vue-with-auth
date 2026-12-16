@@ -12,6 +12,7 @@
   },
   "packageManager": "pnpm@11.1.1",
   "dependencies": {
+    "@internationalized/date": "^3.12.4",
     "@tailwindcss/vite": "^4.3.3",
     "@vueuse/core": "^14.4.0",
     "class-variance-authority": "^0.7.1",

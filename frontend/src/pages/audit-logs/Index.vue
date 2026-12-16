@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Spinner } from '@/components/ui/spinner'
+import { DatePicker } from '@/components/ui/date-picker'
 import {
     Select,
     SelectContent,
@@ -258,11 +259,11 @@ onMounted(() => {
                 </div>
                 <div class="flex flex-col gap-2">
                     <Label for="from">Từ ngày</Label>
-                    <Input id="from" type="date" v-model="filters.from" />
+                    <DatePicker id="from" v-model="filters.from" />
                 </div>
                 <div class="flex flex-col gap-2">
                     <Label for="to">Đến ngày</Label>
-                    <Input id="to" type="date" v-model="filters.to" />
+                    <DatePicker id="to" v-model="filters.to" />
                 </div>
                 <div class="flex items-end gap-2 md:col-span-1 xl:col-span-2">
                     <Button variant="outline" @click="applyFilters" :disabled="loading">
