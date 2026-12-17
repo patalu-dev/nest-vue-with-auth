@@ -3,13 +3,14 @@ import {
   NotFoundException,
   ConflictException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from './entities/user.entity';
 import { Role } from '../roles/entities/role.entity';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import * as bcrypt from 'bcrypt';
 import { escapeLike } from '../utils/sanitize';
 import { AuditService } from '../audit/audit.service';
@@ -38,18 +39,22 @@ export class UsersService {
     const { roleIds, ...userData } = createUserDto;
 
     // Chỉ super_admin mới được gán quyền super_admin cho user khác
-    if (roleIds && roleIds.length > 0 && currentUser) {
-      const superAdminId = await this.getSuperAdminRoleId();
-      const callerIsSuperAdmin = await this.isSuperAdmin(currentUser);
-      if (
-        superAdminId &&
-        roleIds.includes(superAdminId) &&
-        !callerIsSuperAdmin
-      ) {
-        throw new ForbiddenException(
-          'Chỉ super_admin mới được gán quyền super_admin',
-        );
+    let resolvedRoles: Role[] = [];
+    if (roleIds && roleIds.length > 0) {
+      if (currentUser) {
+        const superAdminId = await this.getSuperAdminRoleId();
+        const callerIsSuperAdmin = await this.isSuperAdmin(currentUser);
+        if (
+          superAdminId &&
+          roleIds.includes(superAdminId) &&
+          !callerIsSuperAdmin
+        ) {
+          throw new ForbiddenException(
+            'Chỉ super_admin mới được gán quyền super_admin',
+          );
+        }
       }
+      resolvedRoles = await this.resolveRoles(roleIds);
     }
 
     const salt = await bcrypt.genSalt();
@@ -70,7 +75,7 @@ export class UsersService {
       password: hashedPassword,
       // Admin đặt mật khẩu ban đầu -> buộc user đổi ở lần đăng nhập đầu tiên
       mustChangePassword: true,
-      roles: roleIds ? roleIds.map((id) => ({ id })) : [],
+      roles: resolvedRoles,
     });
 
     const saved = await this.usersRepository.save(newUser);
@@ -137,6 +142,11 @@ export class UsersService {
     }
 
     if (query?.showDeleted === 'true') {
+      if (currentUser && !isSuperAdmin) {
+        throw new ForbiddenException(
+          'Chỉ super_admin mới được xem danh sách người dùng đã xóa',
+        );
+      }
       queryBuilder.withDeleted().andWhere('user.deletedAt IS NOT NULL');
     }
 
@@ -250,13 +260,9 @@ export class UsersService {
       throw new NotFoundException(`User #${id} not found`);
     }
 
-    // User không được sửa thông tin: toàn bộ PATCH chỉ admin/super_admin (đổi pass đi đường riêng)
+    // Quyền update User đã được PoliciesGuard (CASL) kiểm soát;
+    // ở service tiếp tục bảo vệ tài khoản/vai trò super_admin.
     if (currentUser) {
-      if (!(await this.isAdminOrSuperAdmin(currentUser))) {
-        throw new ForbiddenException(
-          'Chỉ admin mới được sửa thông tin người dùng',
-        );
-      }
       const targetIsSA = await this.targetIsSuperAdmin(user);
       if (targetIsSA && !(await this.isSuperAdmin(currentUser))) {
         throw new ForbiddenException(
@@ -322,9 +328,9 @@ export class UsersService {
     // Update basic fields
     Object.assign(user, updateData);
 
-    // Update relations
+    // Update relations (validate roleIds tồn tại trước khi lưu)
     if (roleIds) {
-      user.roles = roleIds.map((id) => ({ id }) as Role);
+      user.roles = await this.resolveRoles(roleIds);
     }
 
     const saved = await this.usersRepository.save(user);
@@ -356,6 +362,16 @@ export class UsersService {
       if (result.affected === 0) {
         throw new NotFoundException(`User #${id} không tìm thấy`);
       }
+      // Thu hồi phiên cũ để nếu restore sau này thì token trước khi xóa không sống lại
+      await this.usersRepository
+        .createQueryBuilder()
+        .update(User)
+        .set({
+          refreshToken: null,
+          tokenVersion: () => 'tokenVersion + 1',
+        })
+        .where('id = :id', { id })
+        .execute();
       await this.auditService.log({
         actorId: currentUser?.id,
         actorUsername: currentUser?.username,
@@ -379,6 +395,11 @@ export class UsersService {
     if (currentUser && Number(currentUser.id) === Number(id)) {
       throw new ForbiddenException(
         'Không thể tự xóa vĩnh viễn tài khoản của chính mình',
+      );
+    }
+    if (currentUser && !(await this.isSuperAdmin(currentUser))) {
+      throw new ForbiddenException(
+        'Chỉ super_admin mới được xóa vĩnh viễn người dùng',
       );
     }
     await this.assertNotSuperAdminTarget(id, currentUser, 'xóa vĩnh viễn');
@@ -406,6 +427,11 @@ export class UsersService {
     }
   }
   async restore(id: number, currentUser?: JwtUser) {
+    if (currentUser && !(await this.isSuperAdmin(currentUser))) {
+      throw new ForbiddenException(
+        'Chỉ super_admin mới được khôi phục người dùng đã xóa',
+      );
+    }
     await this.assertNotSuperAdminTarget(id, currentUser, 'khôi phục');
     const target = await this.usersRepository.findOne({
       where: { id },
@@ -430,6 +456,8 @@ export class UsersService {
         `User #${id} không tìm thấy hoặc chưa bị xóa`,
       );
     }
+    await this.updateRefreshToken(id, null);
+    await this.bumpTokenVersion(id);
     await this.auditService.log({
       actorId: currentUser?.id,
       actorUsername: currentUser?.username,
@@ -467,14 +495,12 @@ export class UsersService {
     await this.usersRepository.increment({ id }, 'tokenVersion', 1);
   }
 
-  // Admin reset pass về mật khẩu tạm ngẫu nhiên (trả 1 lần cho admin),
+  // Admin/người có quyền update User reset mật khẩu,
   // bắt user đổi ở lần đăng nhập kế tiếp.
-  // Chỉ admin/super_admin được gọi, và chỉ super_admin mới được reset acc super_admin.
+  // Chỉ super_admin mới được reset acc super_admin.
   async resetPassword(id: number, currentUser: JwtUser) {
-    if (!currentUser || !(await this.isAdminOrSuperAdmin(currentUser))) {
-      throw new ForbiddenException(
-        'Chỉ admin mới được đặt lại mật khẩu cho người khác',
-      );
+    if (!currentUser) {
+      throw new ForbiddenException('Chưa xác thực người dùng');
     }
     const target = await this.usersRepository.findOne({
       where: { id },
@@ -510,19 +536,22 @@ export class UsersService {
     };
   }
 
-  // Ghi nhận đăng nhập sai; đủ ngưỡng thì tạm khóa tài khoản (chống brute-force phân tán).
+  // Ghi nhận đăng nhập sai bằng atomic increment; đủ ngưỡng thì tạm khóa tài khoản.
   async recordFailedLogin(id: number): Promise<void> {
-    const user = await this.usersRepository.findOneBy({ id });
-    if (!user) return;
-    const attempts = (user.failedLoginAttempts ?? 0) + 1;
-    if (attempts >= MAX_FAILED_LOGIN_ATTEMPTS) {
-      await this.usersRepository.update(id, {
+    await this.usersRepository.increment({ id }, 'failedLoginAttempts', 1);
+    const lockUntil = new Date(Date.now() + LOGIN_LOCK_MINUTES * 60 * 1000);
+    await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({
         failedLoginAttempts: 0,
-        lockedUntil: new Date(Date.now() + LOGIN_LOCK_MINUTES * 60 * 1000),
-      });
-    } else {
-      await this.usersRepository.update(id, { failedLoginAttempts: attempts });
-    }
+        lockedUntil: lockUntil,
+      })
+      .where('id = :id AND failedLoginAttempts >= :max', {
+        id,
+        max: MAX_FAILED_LOGIN_ATTEMPTS,
+      })
+      .execute();
   }
 
   async resetLoginFailures(id: number): Promise<void> {
@@ -551,13 +580,14 @@ export class UsersService {
     return currentUser.roles.includes(role.id);
   }
 
-  private async isAdminOrSuperAdmin(currentUser?: JwtUser): Promise<boolean> {
-    if (!currentUser || !Array.isArray(currentUser.roles)) return false;
-    const roles = await this.rolesRepository.find();
-    const allowedIds = roles
-      .filter((r) => r.name === 'admin' || r.name === 'super_admin')
-      .map((r) => r.id);
-    return currentUser.roles.some((id: number) => allowedIds.includes(id));
+  private async resolveRoles(roleIds: number[]): Promise<Role[]> {
+    const uniqueIds = [...new Set(roleIds)];
+    if (uniqueIds.length === 0) return [];
+    const roles = await this.rolesRepository.findBy({ id: In(uniqueIds) });
+    if (roles.length !== uniqueIds.length) {
+      throw new BadRequestException('Một hoặc nhiều vai trò không tồn tại');
+    }
+    return roles;
   }
 
   private async targetIsSuperAdmin(target: {

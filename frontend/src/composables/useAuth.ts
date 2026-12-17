@@ -10,6 +10,10 @@ import { can as checkPermission } from '@/lib/permissions'
 const INACTIVITY_ENABLED = import.meta.env.VITE_INACTIVITY_ENABLED !== 'false'
 const INACTIVITY_LIMIT = 30 * 60 * 1000 // 30 minutes
 
+// Chia sẻ lock refresh ở cấp module để các request 401 song song dùng chung
+// một lần gọi /auth/refresh, tránh kích hoạt phát hiện refresh-token reuse.
+let refreshPromise: Promise<boolean> | null = null
+
 export function useAuth() {
   const setAuth = (newUser: any) => {
     user.value = newUser
@@ -24,8 +28,6 @@ export function useAuth() {
     
     router.push({ name: 'login' })
   }
-
-  let refreshPromise: Promise<boolean> | null = null
 
   const refreshAuthToken = async (): Promise<boolean> => {
     if (!user.value) {

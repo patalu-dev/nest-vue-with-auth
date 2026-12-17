@@ -205,7 +205,7 @@ export class PermissionsService {
    * Get all unique subjects that exist in the code
    */
   getAvailableSubjects(): string[] {
-    const standardSubjects = ['all', 'User', 'Role', 'Permission'];
+    const standardSubjects = ['all', 'User', 'Role', 'Permission', 'AuditLog'];
 
     return standardSubjects;
   }
@@ -226,7 +226,13 @@ export class PermissionsService {
       'update',
       'delete',
     ]);
-    const allowedSubjects = new Set(['all', 'User', 'Role', 'Permission']);
+    const allowedSubjects = new Set([
+      'all',
+      'User',
+      'Role',
+      'Permission',
+      'AuditLog',
+    ]);
     if (actions.length === 0 || !actions.every((a) => allowedActions.has(a))) {
       throw new BadRequestException('Action không hợp lệ');
     }

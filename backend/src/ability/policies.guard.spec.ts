@@ -120,4 +120,39 @@ describe('PoliciesGuard', () => {
       ForbiddenException,
     );
   });
+
+  it('cho qua khi có ít nhất 1 grant vô điều kiện dù role khác có grant kèm conditions', async () => {
+    const { guard, reflector, abilityFactory } = makeGuard();
+    reflector.get.mockReturnValue([{ action: 'read', subject: 'User' }]);
+    abilityFactory.createForUser.mockResolvedValue({
+      can: jest.fn().mockReturnValue(true),
+      rules: [
+        { action: 'read', subject: 'User' },
+        { action: 'read', subject: 'User', conditions: { id: 1 } },
+      ],
+    });
+
+    await expect(guard.canActivate(contextFor({ id: 1 }))).resolves.toBe(true);
+  });
+
+  it('fail-closed khi có rule inverted kèm conditions', async () => {
+    const { guard, reflector, abilityFactory } = makeGuard();
+    reflector.get.mockReturnValue([{ action: 'read', subject: 'User' }]);
+    abilityFactory.createForUser.mockResolvedValue({
+      can: jest.fn().mockReturnValue(true),
+      rules: [
+        { action: 'read', subject: 'User' },
+        {
+          action: 'read',
+          subject: 'User',
+          inverted: true,
+          conditions: { id: 99 },
+        },
+      ],
+    });
+
+    await expect(guard.canActivate(contextFor({ id: 1 }))).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
 });

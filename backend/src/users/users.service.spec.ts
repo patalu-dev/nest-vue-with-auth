@@ -1,4 +1,8 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { UsersService } from './users.service';
 
 describe('UsersService', () => {
@@ -6,6 +10,12 @@ describe('UsersService', () => {
   const ADMIN_ID = 1;
 
   const makeService = () => {
+    const qbUpdate = {
+      update: jest.fn().mockReturnThis(),
+      set: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      execute: jest.fn(async () => ({ affected: 1 })),
+    };
     const usersRepository = {
       create: jest.fn((v) => v),
       save: jest.fn(async (v) => v),
@@ -16,7 +26,7 @@ describe('UsersService', () => {
       softDelete: jest.fn(),
       delete: jest.fn(),
       restore: jest.fn(),
-      createQueryBuilder: jest.fn(),
+      createQueryBuilder: jest.fn(() => qbUpdate),
     };
     const rolesRepository = {
       findOne: jest.fn(async ({ where }: any) =>
@@ -24,6 +34,7 @@ describe('UsersService', () => {
           ? { id: SUPER_ADMIN_ID, name: 'super_admin' }
           : null,
       ),
+      findBy: jest.fn(async () => [{ id: ADMIN_ID, name: 'admin' }]),
       find: jest.fn(async () => [
         { id: ADMIN_ID, name: 'admin' },
         { id: SUPER_ADMIN_ID, name: 'super_admin' },
@@ -35,7 +46,13 @@ describe('UsersService', () => {
       rolesRepository as any,
       auditService as any,
     );
-    return { service, usersRepository, rolesRepository, auditService };
+    return {
+      service,
+      usersRepository,
+      rolesRepository,
+      auditService,
+      qbUpdate,
+    };
   };
 
   describe('create', () => {
@@ -127,9 +144,12 @@ describe('UsersService', () => {
       ).rejects.toThrow(/tự thay đổi vai trò/i);
     });
 
-    it('chặn user thường sửa thông tin người khác', async () => {
+    it('chặn người không phải super_admin sửa tài khoản super_admin', async () => {
       const { service, usersRepository } = makeService();
-      usersRepository.findOne.mockResolvedValue(baseUser());
+      usersRepository.findOne.mockResolvedValue({
+        ...baseUser(),
+        roles: [{ id: SUPER_ADMIN_ID, name: 'super_admin' }],
+      });
 
       await expect(
         service.update(
@@ -137,11 +157,25 @@ describe('UsersService', () => {
           { name: 'X' } as any,
           {
             id: 5,
-            username: 'user',
+            username: 'manager',
             roles: [5],
           } as any,
         ),
-      ).rejects.toThrow(/Chỉ admin/);
+      ).rejects.toThrow(/super_admin/);
+    });
+
+    it('ném BadRequestException khi roleIds chứa vai trò không tồn tại', async () => {
+      const { service, usersRepository, rolesRepository } = makeService();
+      usersRepository.findOne.mockResolvedValue(baseUser());
+      rolesRepository.findBy.mockResolvedValue([]);
+
+      await expect(
+        service.update(
+          2,
+          { roleIds: [9999] } as any,
+          { id: 1, username: 'admin', roles: [ADMIN_ID] } as any,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('thu hồi token khi đổi trạng thái hoạt động', async () => {
@@ -198,33 +232,74 @@ describe('UsersService', () => {
     });
   });
 
-  describe('recordFailedLogin', () => {
-    it('khóa tài khoản 15 phút sau 10 lần sai liên tiếp', async () => {
+  describe('deleted users (chỉ super_admin)', () => {
+    it('chặn người không phải super_admin xem danh sách showDeleted=true', async () => {
       const { service, usersRepository } = makeService();
-      usersRepository.findOneBy.mockResolvedValue({
-        id: 2,
-        failedLoginAttempts: 9,
-      });
+      const selectQb = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        withDeleted: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn(async () => [[], 0]),
+      };
+      usersRepository.createQueryBuilder.mockReturnValue(selectQb);
 
-      await service.recordFailedLogin(2);
-
-      const [, payload] = usersRepository.update.mock.calls[0];
-      expect(payload.failedLoginAttempts).toBe(0);
-      expect(payload.lockedUntil.getTime()).toBeGreaterThan(Date.now());
+      await expect(
+        service.findAll({ showDeleted: 'true' }, {
+          id: 1,
+          username: 'admin',
+          roles: [ADMIN_ID],
+        } as any),
+      ).rejects.toThrow(/super_admin/);
     });
 
-    it('tăng bộ đếm khi chưa đủ ngưỡng', async () => {
-      const { service, usersRepository } = makeService();
-      usersRepository.findOneBy.mockResolvedValue({
-        id: 2,
-        failedLoginAttempts: 3,
-      });
+    it('chặn người không phải super_admin khôi phục người dùng đã xóa', async () => {
+      const { service } = makeService();
+      await expect(
+        service.restore(2, {
+          id: 1,
+          username: 'admin',
+          roles: [ADMIN_ID],
+        } as any),
+      ).rejects.toThrow(/super_admin/);
+    });
+
+    it('chặn người không phải super_admin xóa vĩnh viễn người dùng', async () => {
+      const { service } = makeService();
+      await expect(
+        service.hardRemove(2, {
+          id: 1,
+          username: 'admin',
+          roles: [ADMIN_ID],
+        } as any),
+      ).rejects.toThrow(/super_admin/);
+    });
+  });
+
+  describe('recordFailedLogin', () => {
+    it('tăng bộ đếm atomic và khóa tài khoản khi đạt ngưỡng', async () => {
+      const { service, usersRepository, qbUpdate } = makeService();
 
       await service.recordFailedLogin(2);
 
-      expect(usersRepository.update).toHaveBeenCalledWith(2, {
-        failedLoginAttempts: 4,
-      });
+      expect(usersRepository.increment).toHaveBeenCalledWith(
+        { id: 2 },
+        'failedLoginAttempts',
+        1,
+      );
+      expect(qbUpdate.set).toHaveBeenCalledWith(
+        expect.objectContaining({
+          failedLoginAttempts: 0,
+          lockedUntil: expect.any(Date),
+        }),
+      );
+      expect(qbUpdate.where).toHaveBeenCalledWith(
+        'id = :id AND failedLoginAttempts >= :max',
+        { id: 2, max: 10 },
+      );
+      expect(qbUpdate.execute).toHaveBeenCalled();
     });
   });
 });

@@ -32,10 +32,11 @@ import { useRoute } from 'vue-router'
 import router from '@/router'
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { useAuth } from '@/composables/useAuth'
+import { request } from '@/lib/api'
 
 const { items: breadcrumbItems } = useBreadcrumb();
 const route = useRoute()
-const { user, resetInactivityTimer, checkInactivity, isSessionExpired, logout, can, inactivityEnabled } = useAuth()
+const { user, setAuth, resetInactivityTimer, checkInactivity, isSessionExpired, logout, can, inactivityEnabled } = useAuth()
 
 // Lưới an toàn: mất user khi đang ở trang cần auth (đổi pass xong, hết session...)
 // thì ép về login, tránh kẹt ở màn hình spinner che toàn trang.
@@ -61,7 +62,23 @@ const handleSessionExpired = () => {
 
 let interval: any = null
 
+const syncUserProfile = async () => {
+  if (!user.value) return
+  try {
+    const response = await request('/auth/profile')
+    if (response.ok) {
+      const freshUser = await response.json().catch(() => null)
+      if (freshUser && freshUser.id) {
+        setAuth(freshUser)
+      }
+    }
+  } catch {
+    // 401 đã được request() tự động refresh hoặc logout
+  }
+}
+
 onMounted(() => {
+  void syncUserProfile()
   if (inactivityEnabled) {
     checkInactivity(true)
     interval = setInterval(checkInactivity, 60 * 1000)

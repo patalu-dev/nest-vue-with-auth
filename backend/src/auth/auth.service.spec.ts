@@ -145,7 +145,7 @@ describe('AuthService', () => {
       );
     });
 
-    it('tài khoản inactive: báo khóa, không reset bộ đếm', async () => {
+    it('tài khoản inactive: trả lỗi chung chống password oracle, không reset bộ đếm', async () => {
       const { service, usersService, auditService } = makeService();
       usersService.findByUsername.mockResolvedValue({
         ...activeUser(),
@@ -154,7 +154,7 @@ describe('AuthService', () => {
       bcryptMock.compare.mockResolvedValue(true);
 
       await expect(service.validateUser('alice', 'Password1!')).rejects.toThrow(
-        /đã bị khóa/,
+        /không chính xác/,
       );
 
       expect(usersService.resetLoginFailures).not.toHaveBeenCalled();
@@ -232,13 +232,22 @@ describe('AuthService', () => {
       expect(jwtService.signAsync).toHaveBeenNthCalledWith(
         1,
         { sub: 1, username: 'alice', roles: [3], tv: 4 },
-        expect.objectContaining({ secret: JWT_SECRET }),
+        expect.objectContaining({
+          secret: JWT_SECRET,
+          jwtid: expect.any(String),
+        }),
       );
       expect(jwtService.signAsync).toHaveBeenNthCalledWith(
         2,
         { sub: 1, username: 'alice', roles: [3], tv: 4 },
-        expect.objectContaining({ secret: JWT_REFRESH_SECRET }),
+        expect.objectContaining({
+          secret: JWT_REFRESH_SECRET,
+          jwtid: expect.any(String),
+        }),
       );
+      const accessJti = jwtService.signAsync.mock.calls[0][1].jwtid;
+      const refreshJti = jwtService.signAsync.mock.calls[1][1].jwtid;
+      expect(accessJti).not.toBe(refreshJti);
     });
   });
 

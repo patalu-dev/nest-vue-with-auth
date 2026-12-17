@@ -12,7 +12,7 @@ import { sanitizeInput } from '../../utils/sanitize';
 // Whitelist CASL action/subject. Action cho phép comma-separated như "create,update,delete".
 const ACTION_PATTERN =
   /^(view|manage|create|read|update|delete)(\s*,\s*(view|manage|create|read|update|delete))*$/;
-const SUBJECT_PATTERN = /^(all|User|Role|Permission)$/;
+const SUBJECT_PATTERN = /^(all|User|Role|Permission|AuditLog)$/;
 
 export class CreatePermissionDto {
   @IsString({
@@ -43,7 +43,7 @@ export class CreatePermissionDto {
     message: 'Đối tượng phải có độ dài tối đa 100 ký tự',
   })
   @Matches(SUBJECT_PATTERN, {
-    message: 'Subject chỉ gồm all|User|Role|Permission',
+    message: 'Subject chỉ gồm all|User|Role|Permission|AuditLog',
   })
   subject: string;
 

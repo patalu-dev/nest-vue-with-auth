@@ -35,9 +35,11 @@ export class RolesService {
     const newRole = this.rolesRepository.create(roleData);
 
     if (permissionIds && permissionIds.length > 0) {
-      newRole.permissions = await this.permissionsRepository.findBy({
+      const permissions = await this.permissionsRepository.findBy({
         id: In(permissionIds),
       });
+      await this.assertPermissionsAssignable(permissions, currentUser);
+      newRole.permissions = permissions;
     }
 
     try {
@@ -144,23 +146,31 @@ export class RolesService {
       throw new NotFoundException(`Role #${id} not found`);
     }
 
-    if (
-      role.name === 'super_admin' &&
-      currentUser &&
-      !(await this.isSuperAdmin(currentUser))
-    ) {
-      throw new ForbiddenException(
-        'Chỉ super_admin mới được sửa vai trò super_admin',
-      );
+    if (role.name === 'super_admin') {
+      if (currentUser && !(await this.isSuperAdmin(currentUser))) {
+        throw new ForbiddenException(
+          'Chỉ super_admin mới được sửa vai trò super_admin',
+        );
+      }
+      if (updateData.name !== undefined && updateData.name !== 'super_admin') {
+        throw new ForbiddenException('Không thể đổi tên vai trò super_admin');
+      }
+      if (updateData.isActive === false) {
+        throw new ForbiddenException(
+          'Không thể vô hiệu hóa vai trò super_admin',
+        );
+      }
     }
 
     Object.assign(role, updateData);
 
     if (permissionIds !== undefined) {
       if (permissionIds.length > 0) {
-        role.permissions = await this.permissionsRepository.findBy({
+        const permissions = await this.permissionsRepository.findBy({
           id: In(permissionIds),
         });
+        await this.assertPermissionsAssignable(permissions, currentUser);
+        role.permissions = permissions;
       } else {
         role.permissions = [];
       }
@@ -183,16 +193,9 @@ export class RolesService {
   }
 
   async remove(id: number, currentUser?: JwtUser) {
-    if (currentUser) {
-      const target = await this.rolesRepository.findOne({ where: { id } });
-      if (
-        target?.name === 'super_admin' &&
-        !(await this.isSuperAdmin(currentUser))
-      ) {
-        throw new ForbiddenException(
-          'Chỉ super_admin mới được xóa vai trò super_admin',
-        );
-      }
+    const target = await this.rolesRepository.findOne({ where: { id } });
+    if (target?.name === 'super_admin') {
+      throw new ForbiddenException('Không thể xóa vai trò super_admin');
     }
     try {
       const result = await this.rolesRepository.delete(id);
@@ -216,6 +219,24 @@ export class RolesService {
         );
       }
       throw error;
+    }
+  }
+
+  private async assertPermissionsAssignable(
+    permissions: Permission[],
+    currentUser?: JwtUser,
+  ): Promise<void> {
+    if (!currentUser) return;
+    const hasElevated = permissions.some((p) => {
+      const actions = String(p.action ?? '')
+        .split(',')
+        .map((a) => a.trim());
+      return actions.includes('manage') || p.subject === 'all';
+    });
+    if (hasElevated && !(await this.isSuperAdmin(currentUser))) {
+      throw new ForbiddenException(
+        'Chỉ super_admin mới được gán quyền manage/all cho vai trò',
+      );
     }
   }
 

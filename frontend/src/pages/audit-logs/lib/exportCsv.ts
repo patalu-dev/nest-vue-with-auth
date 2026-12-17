@@ -22,8 +22,8 @@ export const exportAuditLogs = async (filters: AuditLogFilters) => {
         if (filters.action) queryParams.append('action', filters.action)
         if (filters.subject) queryParams.append('subject', filters.subject)
         if (filters.success) queryParams.append('success', filters.success)
-        if (filters.from) queryParams.append('from', `${filters.from}T00:00:00`)
-        if (filters.to) queryParams.append('to', `${filters.to}T23:59:59`)
+        if (filters.from) queryParams.append('from', new Date(`${filters.from}T00:00:00`).toISOString())
+        if (filters.to) queryParams.append('to', new Date(`${filters.to}T23:59:59.999`).toISOString())
 
         const response = await request(`/audit-logs/export?${queryParams.toString()}`)
         if (!response.ok) throw new Error('Không thể lấy dữ liệu xuất')
@@ -36,10 +36,10 @@ export const exportAuditLogs = async (filters: AuditLogFilters) => {
             return
         }
 
-        // Chống CSV formula injection (OWASP): neutralize ô bắt đầu = + - @ tab/CR
+        // Chống CSV formula injection (OWASP): neutralize ô bắt đầu = + - @ tab/CR/LF (kể cả sau khoảng trắng)
         const csvCell = (v: any) => {
             let s = String(v ?? '')
-            if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
+            if (/^[\s]*[=+\-@\t\r\n]/.test(s)) s = "'" + s
             return `"${s.replace(/"/g, '""')}"`
         }
 
@@ -74,6 +74,7 @@ export const exportAuditLogs = async (filters: AuditLogFilters) => {
         document.body.appendChild(link)
         link.click()
         document.body.removeChild(link)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
 
         toast.success('Xuất file thành công', { id: toastId })
     } catch (err: any) {

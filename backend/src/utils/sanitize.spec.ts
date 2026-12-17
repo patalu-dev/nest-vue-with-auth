@@ -35,15 +35,13 @@ describe('sanitizeInput', () => {
     expect(result).toContain('hello');
   });
 
-  it('escape ký tự & < > còn lại (không còn ký tự thô)', () => {
-    const amp = sanitizeInput('a & b');
-    // sanitize-html encode & thành &amp; rồi textFilter encode lần nữa (known issue).
-    expect(amp).toContain('&amp;');
-    expect(amp).not.toContain('& ');
+  it('giữ nguyên plain text chứa & < > và idempotent (không double-encode)', () => {
+    const amp = sanitizeInput('R&D & Ops');
+    expect(amp).toBe('R&D & Ops');
+    expect(sanitizeInput(amp)).toBe('R&D & Ops');
 
     const angle = sanitizeInput('1 < 2 > 0');
-    expect(angle).not.toContain('<');
-    expect(angle).not.toContain('>');
+    expect(angle).toBe('1 < 2 > 0');
   });
 
   it('bóc ảnh chứa handler XSS', () => {

@@ -4,6 +4,7 @@ import {
   Param,
   ParseIntPipe,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -12,6 +13,7 @@ import { PoliciesGuard } from '../ability/policies.guard';
 import { CheckPolicies } from '../ability/check-policies.decorator';
 import { AuditService } from './audit.service';
 import { QueryAuditLogDto } from './dto/query-audit-log.dto';
+import type { AuthenticatedRequest } from '../auth/interfaces/authenticated-request.interface';
 
 @UseGuards(JwtAuthGuard)
 @Controller('audit-logs')
@@ -20,24 +22,30 @@ export class AuditController {
 
   @Get()
   @UseGuards(PoliciesGuard)
-  @CheckPolicies({ action: 'read', subject: 'all' })
-  findAll(@Query() query: QueryAuditLogDto) {
-    return this.auditService.findAll(query);
+  @CheckPolicies({ action: 'read', subject: 'AuditLog' })
+  findAll(@Query() query: QueryAuditLogDto, @Req() req: AuthenticatedRequest) {
+    return this.auditService.findAll(query, req.user);
   }
 
   // Khai báo trước ':id' để 'export' không bị ParseIntPipe bắt nhầm.
   @Get('export')
   @Throttle({ default: { limit: 10, ttl: 60000 } })
   @UseGuards(PoliciesGuard)
-  @CheckPolicies({ action: 'read', subject: 'all' })
-  exportLogs(@Query() query: QueryAuditLogDto) {
-    return this.auditService.exportAll(query);
+  @CheckPolicies({ action: 'read', subject: 'AuditLog' })
+  exportLogs(
+    @Query() query: QueryAuditLogDto,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.auditService.exportAll(query, req.user);
   }
 
   @Get(':id')
   @UseGuards(PoliciesGuard)
-  @CheckPolicies({ action: 'read', subject: 'all' })
-  findOne(@Param('id', ParseIntPipe) id: number) {
-    return this.auditService.findOne(id);
+  @CheckPolicies({ action: 'read', subject: 'AuditLog' })
+  findOne(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.auditService.findOne(id, req.user);
   }
 }

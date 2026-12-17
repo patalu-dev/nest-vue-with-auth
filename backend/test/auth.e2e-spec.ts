@@ -46,9 +46,9 @@ describe('Auth flows (e2e)', () => {
     );
   });
 
-  it('tài khoản bị vô hiệu hóa trả 401 báo khóa', async () => {
+  it('tài khoản bị vô hiệu hóa trả 401 với thông báo chung (chống password oracle)', async () => {
     const res = await login('inactive', TEST_PASSWORD).expect(401);
-    expect(String(res.body.message)).toContain('đã bị khóa');
+    expect(String(res.body.message)).toContain('không chính xác');
   });
 
   it('refresh xoay token; dùng lại token cũ sẽ thu hồi cả chuỗi', async () => {
@@ -56,11 +56,7 @@ describe('Auth flows (e2e)', () => {
     expect(session.accessToken).toBeTruthy();
     expect(session.refreshToken).toBeTruthy();
 
-    // JWT không có jti: hai lần ký trong cùng 1 giây cho ra token giống nhau.
-    // Chờ qua mốc giây để chắc chắn token rotation khác token ban đầu.
-    await new Promise((resolve) => setTimeout(resolve, 1100));
-
-    // Rotation: refresh token mới được set, token cũ trở thành "đã dùng".
+    // Rotation: nhờ có jti ngẫu nhiên, token mới luôn khác token cũ kể cả trong cùng 1 giây.
     const rotation = await session.agent
       .post('/api/auth/refresh')
       .set(csrfHeader(session.csrf))

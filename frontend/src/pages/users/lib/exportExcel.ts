@@ -34,6 +34,13 @@ export const exportUsers = async (
             return
         }
 
+        // Chống CSV formula injection (OWASP): neutralize cell bắt đầu = + - @ tab/CR/LF (kể cả sau khoảng trắng)
+        const csvCell = (v: any) => {
+            let s = String(v ?? '')
+            if (/^[\s]*[=+\-@\t\r\n]/.test(s)) s = "'" + s
+            return `"${s.replace(/"/g, '""')}"`
+        }
+
         // Tạo nội dung CSV với BOM (để hiển thị đúng tiếng Việt trong Excel)
         const csvRows = [
             // Tiêu đề cột
@@ -43,12 +50,6 @@ export const exportUsers = async (
                 const roles = item.roles?.map((r: any) => r.name).join(', ') || '---'
                 const status = showDeleted ? 'Đã xóa' : (item.isActive ? 'Hoạt động' : 'Không hoạt động')
 
-                // Chống CSV formula injection (OWASP): neutralize cell bắt đầu = + - @ tab/CR
-                const csvCell = (v: any) => {
-                    let s = String(v ?? '')
-                    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s
-                    return `"${s.replace(/"/g, '""')}"`
-                }
                 return [
                     index + 1,
                     csvCell(item.name || ''),
@@ -74,6 +75,7 @@ export const exportUsers = async (
         document.body.appendChild(link)
         link.click()
         document.body.removeChild(link)
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
 
         toast.success('Xuất file thành công', { id: toastId })
     } catch (err: any) {

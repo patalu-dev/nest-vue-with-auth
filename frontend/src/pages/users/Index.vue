@@ -46,7 +46,11 @@ const pagination = ref({
     totalPages: 0
 })
 
-const showDeleted = ref(route.query.showDeleted === 'true')
+const isSuperAdmin = computed(() =>
+    Boolean(user.value?.roles?.some((r: any) => r.name === 'super_admin')),
+)
+
+const showDeleted = ref(isSuperAdmin.value && route.query.showDeleted === 'true')
 
 // Logic hiển thị tối đa 6 trang với dấu ba chấm
 const displayedPages = computed(() => {
@@ -124,6 +128,7 @@ const handleSearch = (newFilters: any) => {
 }
 
 const toggleDeleted = (value: boolean) => {
+    if (value && !isSuperAdmin.value) return
     showDeleted.value = value
     pagination.value.page = 1
 
@@ -156,7 +161,11 @@ const syncFiltersFromUrl = () => {
     const roleQuery = route.query.role as string
     filters.value.role = roleQuery ? roleQuery.split(',').filter(Boolean) : []
     filters.value.status = (route.query.status as string) || ''
-    showDeleted.value = route.query.showDeleted === 'true'
+    showDeleted.value = isSuperAdmin.value && route.query.showDeleted === 'true'
+    if (!isSuperAdmin.value && route.query.showDeleted) {
+        const { showDeleted: _ignored, ...restQuery } = route.query
+        router.replace({ query: restQuery })
+    }
     pagination.value.page = route.query.page ? parseInt(route.query.page as string) : 1
 }
 
@@ -189,7 +198,7 @@ const handleExport = async () => {
                 <p class="text-xs text-slate-500 mt-1">Danh sách người dùng hiện tại</p>
             </div>
             <div class="flex items-center gap-2">
-                <div class="flex p-1 bg-gray-100 rounded-lg border border-gray-200 mr-2">
+                <div v-if="isSuperAdmin" class="flex p-1 bg-gray-100 rounded-lg border border-gray-200 mr-2">
                     <button @click="toggleDeleted(false)"
                         :class="['px-3 py-1 text-sm font-medium rounded-md transition-all', !showDeleted ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700']">
                         Người dùng
@@ -264,7 +273,7 @@ const handleExport = async () => {
                                         <Edit v-if="can('update', 'User')" :user="user" @success="fetchUsers" />
                                         <Delete v-if="can('delete', 'User')" :user="user" @success="fetchUsers" />
                                     </template>
-                                    <template v-else>
+                                    <template v-else-if="isSuperAdmin">
                                         <Restore v-if="can('update', 'User')" :user="user" @success="fetchUsers" />
                                         <DeletePermanent v-if="can('delete', 'User')" :user="user" @success="fetchUsers" />
                                     </template>

@@ -5,18 +5,21 @@ export function sanitizeInput(input: unknown): string {
   if (!input) return '';
 
   try {
-    return sanitizeHtml(input, {
-      allowedTags: [], // Disallow all HTML tags
+    // Chỉ bóc HTML tags, giữ plain text trong DB (FE Vue tự escape khi render)
+    // để tránh double-encoding (& -> &amp; -> &amp;amp;) qua nhiều lần sửa.
+    const stripped = sanitizeHtml(input, {
+      allowedTags: [],
       allowedAttributes: {},
-      textFilter: function (text) {
-        return text
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;');
-      },
     });
+    return stripped
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&');
   } catch {
-    return input;
+    // Fail-closed: loại bỏ ký tự mở/đóng tag nếu parser lỗi
+    return input.replace(/[<>]/g, '');
   }
 }
 

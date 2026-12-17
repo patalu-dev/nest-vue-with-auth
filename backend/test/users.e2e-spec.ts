@@ -187,6 +187,20 @@ describe('Users management (e2e)', () => {
       .expect(200);
     expect(deleted.body.total).toBe(1);
 
+    // Admin thường không được xem danh sách đã xóa, không được khôi phục hay xóa vĩnh viễn
+    await admin.agent
+      .get('/api/users')
+      .query({ showDeleted: 'true' })
+      .expect(403);
+    await admin.agent
+      .post(`/api/users/${createdId}/restore`)
+      .set(csrfHeader(admin.csrf))
+      .expect(403);
+    await admin.agent
+      .delete(`/api/users/${createdId}/permanent`)
+      .set(csrfHeader(admin.csrf))
+      .expect(403);
+
     await sa.agent
       .post(`/api/users/${createdId}/restore`)
       .set(csrfHeader(sa.csrf))

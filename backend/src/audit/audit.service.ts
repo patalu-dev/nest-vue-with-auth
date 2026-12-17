@@ -1,13 +1,17 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AuditLog } from './entities/audit-log.entity';
+import { Role } from '../roles/entities/role.entity';
+import { User } from '../users/entities/user.entity';
 import { escapeLike } from '../utils/sanitize';
 import { AUDIT_DETAIL_SEARCH_KEYS } from './audit-detail-keys';
+import type { JwtUser } from '../auth/interfaces/authenticated-request.interface';
 
 export interface AuditEntry {
   actorId?: number | null;
@@ -25,6 +29,10 @@ export class AuditService {
   constructor(
     @InjectRepository(AuditLog)
     private readonly auditRepository: Repository<AuditLog>,
+    @InjectRepository(Role)
+    private readonly rolesRepository: Repository<Role>,
+    @InjectRepository(User)
+    private readonly usersRepository: Repository<User>,
   ) {}
 
   /**
@@ -67,6 +75,7 @@ export class AuditService {
       page?: number;
       limit?: number;
     },
+    currentUser?: JwtUser,
     maxLimit = 100,
   ) {
     const rawPage = Number(query?.page ?? 1);
@@ -84,6 +93,33 @@ export class AuditService {
       .addOrderBy('log.id', 'DESC')
       .take(limit)
       .skip((page - 1) * limit);
+
+    // Ẩn nhật ký liên quan tới super_admin nếu người xem không phải super_admin
+    if (currentUser) {
+      const saInfo = await this.getSuperAdminScope();
+      if (saInfo.roleId && !currentUser.roles.includes(saInfo.roleId)) {
+        if (saInfo.userIds.length > 0) {
+          qb.andWhere(
+            '(log.actorId IS NULL OR log.actorId NOT IN (:...saUserIds))',
+            { saUserIds: saInfo.userIds },
+          );
+          qb.andWhere(
+            '(log.subject != :userSubject OR log.targetId IS NULL OR log.targetId NOT IN (:...saUserIdStrs))',
+            {
+              userSubject: 'User',
+              saUserIdStrs: saInfo.userIds.map(String),
+            },
+          );
+        }
+        qb.andWhere(
+          '(log.subject != :roleSubject OR log.targetId IS NULL OR log.targetId != :saRoleIdStr)',
+          {
+            roleSubject: 'Role',
+            saRoleIdStr: String(saInfo.roleId),
+          },
+        );
+      }
+    }
 
     if (query?.search) {
       const pattern = `%${escapeLike(query.search).slice(0, 100)}%`;
@@ -163,29 +199,73 @@ export class AuditService {
   }
 
   // Export dùng chung filter với findAll nhưng có trần riêng 5000 bản ghi.
-  async exportAll(query?: {
-    search?: string;
-    detailSearch?: string;
-    action?: string;
-    subject?: string;
-    actor?: string;
-    targetId?: string;
-    success?: string;
-    from?: string;
-    to?: string;
-  }) {
+  async exportAll(
+    query?: {
+      search?: string;
+      detailSearch?: string;
+      action?: string;
+      subject?: string;
+      actor?: string;
+      targetId?: string;
+      success?: string;
+      from?: string;
+      to?: string;
+    },
+    currentUser?: JwtUser,
+  ) {
     const result = await this.findAll(
       { ...(query ?? {}), page: 1, limit: 5000 },
+      currentUser,
       5000,
     );
     return { items: result.items, total: result.total };
   }
 
-  async findOne(id: number) {
+  async findOne(id: number, currentUser?: JwtUser) {
     const log = await this.auditRepository.findOne({ where: { id } });
     if (!log) {
       throw new NotFoundException(`Audit log #${id} not found`);
     }
+    if (currentUser) {
+      const saInfo = await this.getSuperAdminScope();
+      if (saInfo.roleId && !currentUser.roles.includes(saInfo.roleId)) {
+        const isSaActor =
+          log.actorId !== null && saInfo.userIds.includes(log.actorId);
+        const isSaUserTarget =
+          log.subject === 'User' &&
+          log.targetId !== null &&
+          saInfo.userIds.map(String).includes(log.targetId);
+        const isSaRoleTarget =
+          log.subject === 'Role' && log.targetId === String(saInfo.roleId);
+        if (isSaActor || isSaUserTarget || isSaRoleTarget) {
+          throw new ForbiddenException(
+            'Chỉ super_admin mới được xem nhật ký liên quan đến super_admin',
+          );
+        }
+      }
+    }
     return log;
+  }
+
+  private async getSuperAdminScope(): Promise<{
+    roleId: number | null;
+    userIds: number[];
+  }> {
+    const saRole = await this.rolesRepository.findOne({
+      where: { name: 'super_admin' },
+    });
+    if (!saRole) {
+      return { roleId: null, userIds: [] };
+    }
+    const saUsers = await this.usersRepository
+      .createQueryBuilder('u')
+      .withDeleted()
+      .innerJoin('u.roles', 'r', 'r.id = :saId', { saId: saRole.id })
+      .select('u.id', 'id')
+      .getRawMany<{ id: number }>();
+    return {
+      roleId: saRole.id,
+      userIds: saUsers.map((u) => Number(u.id)),
+    };
   }
 }

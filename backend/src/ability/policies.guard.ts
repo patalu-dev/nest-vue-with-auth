@@ -69,10 +69,13 @@ export class PoliciesGuard implements CanActivate {
     const rules = ability.rules as Array<{
       action: string | string[];
       subject: string | string[];
+      inverted?: boolean;
       conditions?: unknown;
     }>;
 
-    let lastMatchingRule: (typeof rules)[number] | undefined;
+    let hasUnconditionalGrant = false;
+    let hasConditionalGrant = false;
+
     for (const rule of rules) {
       const actions = Array.isArray(rule.action) ? rule.action : [rule.action];
       const subjects = Array.isArray(rule.subject)
@@ -82,14 +85,29 @@ export class PoliciesGuard implements CanActivate {
         actions.includes('manage') || actions.includes(action);
       const subjectMatch =
         subjects.includes('all') || subjects.includes(subject);
-      if (actionMatch && subjectMatch) {
-        lastMatchingRule = rule;
+      if (!actionMatch || !subjectMatch) {
+        continue;
+      }
+
+      const hasConditions =
+        rule.conditions !== undefined && rule.conditions !== null;
+
+      // Nếu có rule phủ định (cannot) kèm conditions thì fail-closed để tránh
+      // CASL bỏ qua điều kiện khi kiểm tra trên subject dạng string.
+      if (rule.inverted) {
+        if (hasConditions) return true;
+        continue;
+      }
+
+      if (hasConditions) {
+        hasConditionalGrant = true;
+      } else {
+        hasUnconditionalGrant = true;
       }
     }
 
-    return (
-      lastMatchingRule?.conditions !== undefined &&
-      lastMatchingRule?.conditions !== null
-    );
+    // Nếu đã có ít nhất một quyền grant vô điều kiện thì cho qua;
+    // chỉ chặn khi mọi quyền khớp đều phụ thuộc conditions.
+    return !hasUnconditionalGrant && hasConditionalGrant;
   }
 }

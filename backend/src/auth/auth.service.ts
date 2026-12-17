@@ -8,7 +8,7 @@ import { UsersService } from '../users/users.service';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
-import { createHash, timingSafeEqual } from 'crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import { AuditService } from '../audit/audit.service';
 import { User } from '../users/entities/user.entity';
 import type {
@@ -96,7 +96,10 @@ export class AuthService {
         ip,
         details: { reason: 'inactive' },
       });
-      throw new UnauthorizedException('Tài khoản của bạn đã bị khóa');
+      // Dùng chung thông báo lỗi để tránh password oracle trên tài khoản bị khóa
+      throw new UnauthorizedException(
+        'Tài khoản hoặc mật khẩu không chính xác',
+      );
     }
 
     await this.usersService.resetLoginFailures(user.id);
@@ -141,6 +144,7 @@ export class AuthService {
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
         secret: jwtSecret,
+        jwtid: randomUUID(),
         expiresIn: this.configService.get<string>(
           'JWT_EXPIRATION',
           '15m',
@@ -148,6 +152,7 @@ export class AuthService {
       }),
       this.jwtService.signAsync(payload, {
         secret: jwtRefreshSecret,
+        jwtid: randomUUID(),
         expiresIn: this.configService.get<string>(
           'JWT_REFRESH_EXPIRATION',
           '7d',
@@ -213,6 +218,17 @@ export class AuthService {
       ...tokens,
       user: this.toUserPayload(user),
     };
+  }
+
+  async getProfile(username: string) {
+    const user = await this.usersService.findByUsername(username);
+    if (!user || !user.isActive) {
+      throw new UnauthorizedException(
+        'Tài khoản không tồn tại hoặc đã bị khóa',
+      );
+    }
+    const { password: _password, ...withoutPassword } = user;
+    return this.toUserPayload(withoutPassword);
   }
 
   private toUserPayload(user: UserWithoutPassword) {

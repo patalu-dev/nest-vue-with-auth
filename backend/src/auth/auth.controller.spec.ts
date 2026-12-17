@@ -5,6 +5,7 @@ const makeController = () => {
   const authService = {
     validateUser: jest.fn(),
     login: jest.fn(),
+    getProfile: jest.fn(),
     changePassword: jest.fn(),
     refreshTokens: jest.fn(),
     logout: jest.fn(),
@@ -156,7 +157,10 @@ describe('AuthController', () => {
         'NewPass1!',
         undefined,
       );
-      expect(res.cookie).toHaveBeenCalledTimes(2);
+      expect(res.cookie).toHaveBeenCalledTimes(3);
+      expect(
+        res.cookie.mock.calls.some(([name]) => name === 'csrf_token'),
+      ).toBe(true);
       expect(result.message).toMatch(/thành công/);
     });
   });

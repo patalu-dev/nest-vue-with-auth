@@ -114,8 +114,8 @@ const buildQueryParams = (includePaging = true) => {
     if (filters.value.action) queryParams.append('action', filters.value.action)
     if (filters.value.subject) queryParams.append('subject', filters.value.subject)
     if (filters.value.success) queryParams.append('success', filters.value.success)
-    if (filters.value.from) queryParams.append('from', `${filters.value.from}T00:00:00`)
-    if (filters.value.to) queryParams.append('to', `${filters.value.to}T23:59:59`)
+    if (filters.value.from) queryParams.append('from', new Date(`${filters.value.from}T00:00:00`).toISOString())
+    if (filters.value.to) queryParams.append('to', new Date(`${filters.value.to}T23:59:59.999`).toISOString())
     if (includePaging) {
         queryParams.append('page', pagination.value.page.toString())
         queryParams.append('limit', pagination.value.limit.toString())

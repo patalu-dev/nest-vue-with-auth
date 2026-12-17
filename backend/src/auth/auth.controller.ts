@@ -91,7 +91,7 @@ export class AuthController {
   @AllowWhenMustChangePassword()
   @Get('profile')
   getProfile(@Request() req: AuthenticatedRequest) {
-    return req.user;
+    return this.authService.getProfile(req.user.username);
   }
 
   @UseGuards(JwtAuthGuard)
@@ -120,6 +120,11 @@ export class AuthController {
       'refresh_token',
       result.refresh_token,
       this.cookieOptions(7 * 24 * 60 * 60 * 1000),
+    );
+    res.cookie(
+      CSRF_COOKIE_NAME,
+      generateCsrfToken(),
+      this.csrfCookieOptions(7 * 24 * 60 * 60 * 1000),
     );
 
     return { message: result.message, user: result.user };
